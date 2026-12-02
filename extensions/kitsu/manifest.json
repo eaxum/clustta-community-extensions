@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "id": "kitsu",
+  "name": "Kitsu",
+  "version": "1.0.0",
+  "minimumClusttaVersion": "0.4.43",
+  "entrypoint": "main.js",
+  "integrationApiVersion": 1,
+  "description": "Production tracking for animation and VFX",
+  "developer": "Eaxum",
+  "maintainer": "Eaxum",
+  "icon": "assets/icon.svg",
+  "capabilities": [
+    "projects.read",
+    "hierarchy.read",
+    "tasks.read",
+    "types.read",
+    "statuses.read",
+    "task.status.write",
+    "task.comment.write",
+    "preview.upload"
+  ],
+  "networkHosts": ["$apiUrl"],
+  "authentication": {
+    "type": "password",
+    "header": "Authorization",
+    "scheme": "Bearer",
+    "login": {
+      "method": "POST",
+      "path": "/api/auth/login",
+      "fields": {
+        "email": "email",
+        "password": "password"
+      }
+    },
+    "validation": {
+      "method": "GET",
+      "path": "/api/auth/authenticated"
+    },
+    "response": {
+      "accessToken": "access_token",
+      "refreshToken": "refresh_token",
+      "userId": "user.id",
+      "userName": "user.full_name",
+      "userEmail": "user.email"
+    }
+  }
+}

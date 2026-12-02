@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "id": "ayon",
+  "name": "AYON",
+  "version": "1.0.0",
+  "minimumClusttaVersion": "0.4.43",
+  "entrypoint": "main.js",
+  "integrationApiVersion": 1,
+  "description": "Production workflow with Clustta-backed workfiles",
+  "developer": "Eaxum",
+  "maintainer": "Eaxum",
+  "icon": "assets/icon.svg",
+  "capabilities": [
+    "projects.read",
+    "hierarchy.read",
+    "tasks.read",
+    "types.read",
+    "statuses.read",
+    "task.status.write",
+    "task.comment.write",
+    "preview.upload",
+    "entity-url.read",
+    "workfiles"
+  ],
+  "networkHosts": ["$apiUrl"],
+  "authentication": {
+    "type": "token",
+    "header": "X-Api-Key",
+    "validation": {
+      "method": "GET",
+      "path": "/api/profile"
+    },
+    "response": {
+      "accessToken": "token",
+      "userId": "name",
+      "userName": "attrib.fullName",
+      "userEmail": "attrib.email"
+    }
+  }
+}

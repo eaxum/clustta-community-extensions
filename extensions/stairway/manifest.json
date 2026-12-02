@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "stairway",
+  "name": "Stairway",
+  "version": "1.0.0",
+  "minimumClusttaVersion": "0.4.43",
+  "entrypoint": "main.js",
+  "integrationApiVersion": 1,
+  "description": "Grab-box production tracking for Stairway",
+  "developer": "Eaxum",
+  "maintainer": "Eaxum",
+  "capabilities": [
+    "projects.read",
+    "hierarchy.read",
+    "tasks.read",
+    "types.read",
+    "statuses.read",
+    "task.status.write",
+    "task.comment.write",
+    "preview.upload",
+    "entity-url.read"
+  ],
+  "networkHosts": ["$apiUrl"],
+  "authentication": {
+    "type": "token",
+    "header": "Authorization",
+    "scheme": "Bearer",
+    "validation": {
+      "method": "GET",
+      "path": "/api/v1/clustta/roster"
+    }
+  }
+}
