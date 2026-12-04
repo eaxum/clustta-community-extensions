@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/dop251/goja"
@@ -28,13 +29,55 @@ var requiredHandlers = []string{
 func TestExtensionsRegisterIntegrationContract(t *testing.T) {
 	for _, extensionID := range []string{"ayon", "kitsu", "stairway"} {
 		t.Run(extensionID, func(t *testing.T) {
-			handlers := loadHandlers(t, extensionID)
+			_, handlers := loadHandlers(t, extensionID)
 			for _, method := range requiredHandlers {
 				if _, callable := goja.AssertFunction(handlers.Get(method)); !callable {
 					t.Fatalf("%s does not register %s", extensionID, method)
 				}
 			}
 		})
+	}
+}
+
+func TestStairwayMapsSceneIDsAndTaskParents(t *testing.T) {
+	vm, handlers := loadHandlersWithHTTP(t, "stairway", func(call goja.FunctionCall) any {
+		request := call.Argument(0).Export().(map[string]any)
+		path := request["path"].(string)
+		switch {
+		case path == "/external/v1/task-types":
+			return map[string]any{"status": 200, "body": map[string]any{
+				"data": []map[string]any{{"id": "animation", "name": "Animation"}},
+			}}
+		case strings.Contains(path, "/external/v1/projects/project-1/scenes"):
+			return map[string]any{"status": 200, "body": map[string]any{
+				"data": []map[string]any{{"id": "scene-12", "number": 12, "taskCount": 1}},
+				"page": map[string]any{"hasMore": false, "nextCursor": nil},
+			}}
+		case strings.Contains(path, "/external/v1/tasks?"):
+			return map[string]any{"status": 200, "body": map[string]any{
+				"data": []map[string]any{{
+					"id": "task-1", "key": "S012-A", "title": "Animate shot",
+					"sceneNumber": 12, "taskType": "animation", "status": "claimed",
+				}},
+				"page": map[string]any{"hasMore": false, "nextCursor": nil},
+			}}
+		default:
+			t.Fatalf("unexpected Stairway request: %s", path)
+			return nil
+		}
+	})
+
+	collections := invokeHandler(t, vm, handlers, "getProjectCollections", map[string]any{"projectId": "project-1"})
+	if collections[0]["id"] != "scene-12" || collections[0]["name"] != "SC012" {
+		t.Fatalf("unexpected scene mapping: %#v", collections[0])
+	}
+	assets := invokeHandler(t, vm, handlers, "getProjectAssets", map[string]any{"projectId": "project-1"})
+	if assets[0]["parent_id"] != "scene-12" || assets[0]["asset_type_id"] != "animation" {
+		t.Fatalf("unexpected task mapping: %#v", assets[0])
+	}
+	statuses := invokeHandler(t, vm, handlers, "getTaskStatuses", map[string]any{})
+	if len(statuses) != 0 {
+		t.Fatalf("expected Stairway statuses to remain stubbed: %#v", statuses)
 	}
 }
 
@@ -63,7 +106,13 @@ func TestExtensionPackageMetadata(t *testing.T) {
 	}
 }
 
-func loadHandlers(t *testing.T, extensionID string) *goja.Object {
+func loadHandlers(t *testing.T, extensionID string) (*goja.Runtime, *goja.Object) {
+	return loadHandlersWithHTTP(t, extensionID, func(goja.FunctionCall) any {
+		return map[string]any{"status": 200, "body": map[string]any{}}
+	})
+}
+
+func loadHandlersWithHTTP(t *testing.T, extensionID string, httpHandler func(goja.FunctionCall) any) (*goja.Runtime, *goja.Object) {
 	t.Helper()
 	entrypoint := filepath.Join("..", "extensions", extensionID, "main.js")
 	script, err := os.ReadFile(entrypoint)
@@ -79,8 +128,8 @@ func loadHandlers(t *testing.T, extensionID string) *goja.Object {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := sdk.Set("http", func() map[string]any {
-		return map[string]any{"status": 200, "body": map[string]any{}}
+	if err := sdk.Set("http", func(call goja.FunctionCall) goja.Value {
+		return vm.ToValue(httpHandler(call))
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -94,6 +143,9 @@ func loadHandlers(t *testing.T, extensionID string) *goja.Object {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if err := sdk.Set("sleep", func() {}); err != nil {
+		t.Fatal(err)
+	}
 	if err := vm.Set("clustta", sdk); err != nil {
 		t.Fatal(err)
 	}
@@ -103,5 +155,32 @@ func loadHandlers(t *testing.T, extensionID string) *goja.Object {
 	if handlers == nil {
 		t.Fatalf("%s did not register handlers", extensionID)
 	}
-	return handlers
+	return vm, handlers
+}
+
+func invokeHandler(
+	t *testing.T,
+	vm *goja.Runtime,
+	handlers *goja.Object,
+	name string,
+	input map[string]any,
+) []map[string]any {
+	t.Helper()
+	handler, callable := goja.AssertFunction(handlers.Get(name))
+	if !callable {
+		t.Fatalf("handler %s is not callable", name)
+	}
+	result, err := handler(goja.Undefined(), vm.ToValue(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(result.Export())
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := []map[string]any{}
+	if err := json.Unmarshal(data, &items); err != nil {
+		t.Fatal(err)
+	}
+	return items
 }

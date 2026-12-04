@@ -12,8 +12,13 @@ func TestBuildAllCreatesInstallablePackages(t *testing.T) {
 	if err := buildAll(filepath.Join("..", "extensions"), destination); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"ayon", "kitsu", "stairway"} {
-		packagePath := filepath.Join(destination, id+"-1.0.0.clx")
+	versions := map[string]string{
+		"ayon":     "1.0.0",
+		"kitsu":    "1.0.0",
+		"stairway": "1.1.0",
+	}
+	for id, version := range versions {
+		packagePath := filepath.Join(destination, id+"-"+version+".clx")
 		archive, err := zip.OpenReader(packagePath)
 		if err != nil {
 			t.Fatal(err)

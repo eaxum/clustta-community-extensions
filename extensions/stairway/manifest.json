@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "stairway",
   "name": "Stairway",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "minimumClusttaVersion": "0.4.43",
   "entrypoint": "main.js",
   "integrationApiVersion": 1,
@@ -22,12 +22,26 @@
   ],
   "networkHosts": ["$apiUrl"],
   "authentication": {
-    "type": "token",
+    "type": "oidc",
+    "apiUrl": "https://api.projectstairway.net",
+    "issuer": "https://api.projectstairway.net",
+    "clientId": "clustta-desktop",
+    "scopes": [
+      "openid",
+      "profile",
+      "catalog:read",
+      "tasks:read",
+      "tasks:write",
+      "comments:write",
+      "files:write",
+      "offline_access"
+    ],
+    "resource": "https://api.projectstairway.net/external",
     "header": "Authorization",
     "scheme": "Bearer",
     "validation": {
       "method": "GET",
-      "path": "/api/v1/clustta/roster"
+      "path": "/oauth/userinfo"
     }
   }
 }

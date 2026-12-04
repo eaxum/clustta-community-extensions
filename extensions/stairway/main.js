@@ -1,184 +1,272 @@
 (function () {
-  var API_PREFIX = "/api/v1";
-  var PAGE_LIMIT = 200;
-  var STAIRWAY_AGENT = "clustta-stairway-extension/1.0.0";
+  var API_PREFIX = "/external/v1";
+  var PAGE_LIMIT = 100;
+  var MAX_PAGES = 1000;
+  var MAX_UPLOAD_POLLS = 120;
+  var UPLOAD_POLL_INTERVAL_MS = 1000;
+  var STAIRWAY_AGENT = "clustta-stairway-extension/1.1.0";
 
-  function request(method, path, body, headers) {
+  function http(method, path, body, headers) {
     var requestHeaders = headers || {};
     requestHeaders["Clustta-Agent"] = STAIRWAY_AGENT;
     return clustta.http({
       method: method,
-      path: path,
+      path: API_PREFIX + path,
       body: body,
       headers: requestHeaders
-    }).body;
+    });
   }
 
-  function data(payload) {
-    return payload && payload.data !== undefined ? payload.data : payload;
+  function responseData(response) {
+    var body = response.body || {};
+    return body.data !== undefined ? body.data : body;
   }
 
-  function list(payload, key) {
-    var value = data(payload);
-    if (Array.isArray(value)) {
-      return value;
-    }
-    if (value && Array.isArray(value[key])) {
-      return value[key];
-    }
-    if (value && Array.isArray(value.items)) {
-      return value.items;
-    }
-    return [];
+  function request(method, path, body, headers) {
+    return responseData(http(method, path, body, headers));
   }
 
-  function projectPath(projectId, suffix) {
-    return API_PREFIX + "/projects/" + encodeURIComponent(projectId) + suffix;
+  function appendQuery(path, key, value) {
+    var separator = path.indexOf("?") === -1 ? "?" : "&";
+    return path + separator + encodeURIComponent(key) + "=" + encodeURIComponent(value);
+  }
+
+  function collect(path) {
+    var items = [];
+    var cursor = "";
+    for (var pageIndex = 0; pageIndex < MAX_PAGES; pageIndex += 1) {
+      var pagePath = appendQuery(path, "limit", PAGE_LIMIT);
+      if (cursor) {
+        pagePath = appendQuery(pagePath, "cursor", cursor);
+      }
+      var response = http("GET", pagePath);
+      var body = response.body || {};
+      var pageItems = body.data || [];
+      pageItems.forEach(function (item) {
+        items.push(item);
+      });
+      var page = body.page || {};
+      cursor = page.nextCursor || "";
+      if (!page.hasMore || !cursor) {
+        return items;
+      }
+    }
+    throw new Error("Stairway pagination exceeded its safety limit");
+  }
+
+  function sceneDisplayName(scene) {
+    if (scene.name) {
+      return scene.name;
+    }
+    return "SC" + String(scene.number).padStart(3, "0");
+  }
+
+  function sceneId(scene) {
+    if (!scene.id) {
+      throw new Error("Stairway returned a scene without an id");
+    }
+    return scene.id;
+  }
+
+  function projectTaskCount(project) {
+    var taskCounts = project.taskCounts || {};
+    return Object.keys(taskCounts).reduce(function (total, status) {
+      return total + Number(taskCounts[status] || 0);
+    }, 0);
   }
 
   function getProjects() {
-    return list(request("GET", API_PREFIX + "/projects?status=active"), "projects").map(function (project) {
+    return collect("/projects").map(function (project) {
+      var taskCount = projectTaskCount(project);
       return {
         id: project.id,
         name: project.name,
-        description: project.description || ""
+        description: project.description || "",
+        stats: taskCount + (taskCount === 1 ? " task" : " tasks")
       };
     });
+  }
+
+  function getProjectScenes(projectId) {
+    return collect("/projects/" + encodeURIComponent(projectId) + "/scenes");
   }
 
   function getProjectCollections(input) {
-    return list(request("GET", projectPath(input.projectId, "/scenes")), "scenes").map(function (scene) {
+    return getProjectScenes(input.projectId).map(function (scene) {
+      var name = sceneDisplayName(scene);
       return {
-        id: scene.id,
-        parent_id: scene.parentId || "",
-        name: scene.name,
-        type: scene.type || "scene",
-        path: scene.path || scene.name,
-        metadata: scene.metadata || {},
-        has_assets: true
+        id: sceneId(scene),
+        name: name,
+        type: "scene",
+        path: name,
+        metadata: {
+          number: scene.number,
+          task_count: scene.taskCount
+        },
+        has_assets: scene.taskCount > 0
       };
     });
   }
 
-  function allTasks(projectId) {
-    var tasks = [];
-    var cursor = "";
-    while (true) {
-      var path = projectPath(projectId, "/tasks?limit=" + PAGE_LIMIT);
-      if (cursor) {
-        path += "&cursor=" + encodeURIComponent(cursor);
-      }
-      var payload = request("GET", path);
-      var page = data(payload);
-      list(payload, "tasks").forEach(function (task) {
-        tasks.push(task);
-      });
-      cursor = page && (page.nextCursor || page.next_cursor) || "";
-      if (!cursor) {
-        return tasks;
-      }
+  function getTaskTypesById() {
+    var taskTypesById = {};
+    request("GET", "/task-types").forEach(function (taskType) {
+      taskTypesById[taskType.id] = taskType;
+    });
+    return taskTypesById;
+  }
+
+  function getScenesByNumber(projectId) {
+    var scenesByNumber = {};
+    getProjectScenes(projectId).forEach(function (scene) {
+      sceneId(scene);
+      scenesByNumber[String(scene.number)] = scene;
+    });
+    return scenesByNumber;
+  }
+
+  function assigneeIds(task) {
+    if (!task.assignee || !task.assignee.id) {
+      return [];
     }
+    return [task.assignee.id];
   }
 
   function getProjectAssets(input) {
-    return allTasks(input.projectId).map(function (task) {
-      var assignees = (task.assignees || []).map(function (assignee) {
-        return typeof assignee === "string" ? assignee : assignee.id;
-      });
+    var taskTypesById = getTaskTypesById();
+    var scenesByNumber = getScenesByNumber(input.projectId);
+    var path = appendQuery("/tasks", "projectId", input.projectId);
+    path = appendQuery(path, "sort", "scene");
+    return collect(path).map(function (task) {
+      var scene = scenesByNumber[String(task.sceneNumber)] || {};
+      if (!scene.id) {
+        throw new Error("Stairway task references an unknown scene");
+      }
+      var taskType = taskTypesById[task.taskType] || {};
       return {
         id: task.id,
-        parent_id: task.sceneId || "",
-        name: task.name,
+        parent_id: scene.id,
+        name: task.key || task.title,
         type: "asset",
-        status: task.statusId || "",
-        assignees: assignees,
-        due_date: task.dueDate || "",
-        asset_type: task.taskType && task.taskType.name || task.taskTypeName || "Task",
-        asset_type_id: task.taskTypeId || "",
-        description: task.description || "",
+        status: task.status,
+        assignees: assigneeIds(task),
+        due_date: task.deadlineAt || "",
+        asset_type: taskType.name || task.taskType,
+        asset_type_id: task.taskType,
+        description: task.description || task.title || "",
         metadata: {
-          department_id: task.departmentId || "",
-          difficulty_id: task.difficultyId || "",
-          source_version: task.version || 0,
-          updated_at: task.updatedAt || ""
+          title: task.title,
+          scene_number: task.sceneNumber,
+          department_id: task.departmentId,
+          difficulty: task.difficulty,
+          allowed_transitions: task.allowedTransitions || [],
+          source_version: task.version,
+          updated_at: task.updatedAt,
+          deleted_at: task.deletedAt
         }
       };
     });
   }
 
   function getCollectionTypes() {
-    return [{ id: "scene", name: "Scene", for_entity: "collection" }];
+    return [{ id: "scene", name: "Scene" }];
   }
 
-  function getAssetTypes(input) {
-    return list(request("GET", projectPath(input.projectId, "/task-types")), "taskTypes").map(function (type) {
-      return { id: type.id, name: type.name, for_entity: "task" };
-    });
-  }
-
-  function getTaskStatuses(input) {
-    return list(request("GET", projectPath(input.projectId, "/task-statuses")), "taskStatuses").map(function (status) {
+  function getAssetTypes() {
+    return request("GET", "/task-types").map(function (taskType) {
       return {
-        id: status.id,
-        name: status.name,
-        short_name: status.shortName || status.slug || "",
-        color: status.color || ""
+        id: taskType.id,
+        name: taskType.name,
+        for_entity: "scene"
       };
     });
   }
 
-  function updateAssetStatus(input) {
-    request("PATCH", projectPath(input.projectId, "/tasks/" + encodeURIComponent(input.assetId)), {
-      statusId: input.status
-    });
-    return null;
+  function getTaskStatuses() {
+    return [];
   }
 
-  function fileName(path) {
-    return String(path).replace(/\\/g, "/").split("/").pop();
+  function updateAssetStatus() {
+    throw new Error("Stairway status updates are not supported yet");
   }
 
-  function contentType(path) {
-    var extension = String(path).toLowerCase().split(".").pop();
-    var types = {
-      gif: "image/gif",
-      jpeg: "image/jpeg",
-      jpg: "image/jpeg",
-      mov: "video/quicktime",
-      mp4: "video/mp4",
+  function contentType(filePath) {
+    var extension = filePath.toLowerCase().split(".").pop();
+    var contentTypes = {
       png: "image/png",
-      webp: "image/webp"
+      jpg: "image/jpeg",
+      jpeg: "image/jpeg",
+      webp: "image/webp",
+      gif: "image/gif",
+      mp4: "video/mp4",
+      webm: "video/webm",
+      mov: "video/quicktime",
+      pdf: "application/pdf"
     };
-    return types[extension] || "application/octet-stream";
+    if (!contentTypes[extension]) {
+      throw new Error("Stairway does not accept this preview file type");
+    }
+    return contentTypes[extension];
+  }
+
+  function fileName(filePath) {
+    return filePath.replace(/\\/g, "/").split("/").pop();
+  }
+
+  function idempotencyKey(input, operation) {
+    var source = input.checkpointId || input.assetId;
+    return "clustta-" + source + "-" + operation;
+  }
+
+  function waitForReadyUpload(uploadId) {
+    for (var attempt = 0; attempt < MAX_UPLOAD_POLLS; attempt += 1) {
+      var upload = request("GET", "/uploads/" + encodeURIComponent(uploadId));
+      if (upload.status === "ready") {
+        return upload;
+      }
+      if (upload.status === "rejected" || upload.status === "expired") {
+        throw new Error(upload.rejectionReason || "Stairway rejected the preview upload");
+      }
+      clustta.sleep(UPLOAD_POLL_INTERVAL_MS);
+    }
+    throw new Error("Stairway did not finish processing the preview upload");
   }
 
   function uploadPreview(input) {
-    var name = fileName(input.filePath);
-    var checkpointId = input.assetId + ":" + name;
-    clustta.upload({
-      method: "POST",
-      path: projectPath(input.projectId, "/tasks/" + encodeURIComponent(input.assetId) + "/submissions"),
+    var previewContentType = contentType(input.filePath);
+    var upload = request("POST", "/uploads", {
+      fileName: fileName(input.filePath),
+      contentType: previewContentType,
+      sizeBytes: input.fileSize,
+      taskId: input.assetId
+    }, {
+      "Idempotency-Key": idempotencyKey(input, "upload")
+    });
+    if (!upload.upload || !upload.upload.url) {
+      throw new Error("Stairway did not provide a preview upload URL");
+    }
+    clustta.uploadRaw({
+      method: upload.upload.method || "PUT",
+      path: upload.upload.url,
       filePath: input.filePath,
-      fieldName: "file",
-      headers: {
-        "Clustta-Agent": STAIRWAY_AGENT,
-        "Idempotency-Key": checkpointId
-      },
-      fields: {
-        comment: input.comment || "",
-        statusId: input.taskStatusId || "",
-        checkpointId: checkpointId,
-        fileName: name,
-        contentType: contentType(input.filePath)
-      }
+      contentType: previewContentType,
+      headers: upload.upload.headers || {},
+      skipAuthentication: true
+    });
+    request("POST", "/uploads/" + encodeURIComponent(upload.id) + "/complete", {});
+    waitForReadyUpload(upload.id);
+    var attachment = { uploadId: upload.id };
+    if (input.comment) {
+      attachment.comment = input.comment;
+    }
+    request("POST", "/tasks/" + encodeURIComponent(input.assetId) + "/previews", attachment, {
+      "Idempotency-Key": idempotencyKey(input, "preview")
     });
     return null;
   }
 
-  function getExternalEntityURL(input) {
-    return String(input.apiUrl).replace(/\/$/, "")
-      + "/projects/" + encodeURIComponent(input.projectId)
-      + "/tasks/" + encodeURIComponent(input.entityId);
+  function getExternalEntityURL() {
+    return "";
   }
 
   clustta.register({
