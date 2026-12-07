@@ -44,5 +44,38 @@
       "method": "GET",
       "path": "/oauth/userinfo"
     }
+  },
+  "mapping": {
+    "defaultPreset": "scenes",
+    "defaultStyle": "lowercase",
+    "presets": [
+      {
+        "id": "scenes",
+        "name": "Scenes",
+        "templates": [
+          {
+            "id": "scene",
+            "name": "Scenes",
+            "icon": "clapboard",
+            "entityType": "scene",
+            "template": "Scenes/<Scene>/<OutputName><TemplateExtension>"
+          }
+        ]
+      }
+    ],
+    "placeholders": [
+      { "key": "<Scene>", "label": "Scene", "icon": "clapboard", "entityType": "scene", "sample": "scene01" },
+      { "key": "<Asset>", "label": "Asset", "icon": "cube", "entityType": "asset", "sample": "hero" },
+      { "key": "<CollectionType>", "label": "CollectionType", "icon": "folder", "sample": "scene" },
+      { "key": "<AssetType>", "label": "AssetType", "icon": "file", "sample": "animation" },
+      { "key": "<OutputName>", "label": "OutputName", "icon": "file-name", "sample": "scene01-animation" },
+      { "key": "<TemplateExtension>", "label": "TemplateExtension", "icon": "extension", "sample": ".ext" }
+    ],
+    "capabilities": {
+      "directoryMapping": true,
+      "taskOutputs": true,
+      "statusMapping": false,
+      "assetTemplates": true
+    }
   }
 }

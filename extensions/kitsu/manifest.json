@@ -18,7 +18,8 @@
     "statuses.read",
     "task.status.write",
     "task.comment.write",
-    "preview.upload"
+    "preview.upload",
+    "entity-url.read"
   ],
   "networkHosts": ["$apiUrl"],
   "authentication": {
@@ -43,6 +44,57 @@
       "userId": "user.id",
       "userName": "user.full_name",
       "userEmail": "user.email"
+    }
+  },
+  "mapping": {
+    "defaultPreset": "3d-animation",
+    "defaultStyle": "lowercase",
+    "presets": [
+      {
+        "id": "3d-animation",
+        "name": "3D Animation",
+        "templates": [
+          {
+            "id": "asset",
+            "name": "Assets",
+            "icon": "package",
+            "entityType": "asset",
+            "template": "Assets/<CollectionType>/<Category>/<Asset>/<OutputName><TemplateExtension>"
+          },
+          {
+            "id": "shot",
+            "name": "Shots",
+            "icon": "clapboard",
+            "entityType": "shot",
+            "template": "Episodes/<Episode>/<Sequence>/<Shot>/<OutputName><TemplateExtension>"
+          },
+          {
+            "id": "edit",
+            "name": "Edits",
+            "icon": "film-strip",
+            "entityType": "edit",
+            "template": "Edits/<Edit>/<OutputName><TemplateExtension>"
+          }
+        ]
+      }
+    ],
+    "placeholders": [
+      { "key": "<Episode>", "label": "Episode", "icon": "film-reel", "entityType": "episode", "sample": "ep01" },
+      { "key": "<Sequence>", "label": "Sequence", "icon": "film-strip", "entityType": "sequence", "sample": "seq001" },
+      { "key": "<Shot>", "label": "Shot", "icon": "clapboard", "entityType": "shot", "sample": "shot010" },
+      { "key": "<Edit>", "label": "Edit", "icon": "film-strip", "entityType": "edit", "sample": "director-cut" },
+      { "key": "<Asset>", "label": "Asset", "icon": "cube", "entityType": "asset", "sample": "hero" },
+      { "key": "<CollectionType>", "label": "CollectionType", "icon": "folder", "sample": "character" },
+      { "key": "<Category>", "label": "Category", "icon": "folder", "sample": "heroes" },
+      { "key": "<AssetType>", "label": "AssetType", "icon": "file", "sample": "modeling" },
+      { "key": "<OutputName>", "label": "OutputName", "icon": "file-name", "sample": "hero-modeling" },
+      { "key": "<TemplateExtension>", "label": "TemplateExtension", "icon": "extension", "sample": ".ext" }
+    ],
+    "capabilities": {
+      "directoryMapping": true,
+      "taskOutputs": true,
+      "statusMapping": true,
+      "assetTemplates": true
     }
   }
 }

@@ -11,8 +11,32 @@ import (
 )
 
 type manifest struct {
-	Icon       string `json:"icon"`
-	Maintainer string `json:"maintainer"`
+	Icon       string       `json:"icon"`
+	Maintainer string       `json:"maintainer"`
+	Mapping    *mappingSpec `json:"mapping"`
+}
+
+type mappingSpec struct {
+	DefaultPreset string `json:"defaultPreset"`
+	Presets       []struct {
+		ID        string `json:"id"`
+		Templates []struct {
+			ID         string `json:"id"`
+			EntityType string `json:"entityType"`
+			Template   string `json:"template"`
+		} `json:"templates"`
+	} `json:"presets"`
+	Placeholders []struct {
+		Key    string `json:"key"`
+		Label  string `json:"label"`
+		Sample string `json:"sample"`
+	} `json:"placeholders"`
+	Capabilities struct {
+		DirectoryMapping bool `json:"directoryMapping"`
+		TaskOutputs      bool `json:"taskOutputs"`
+		StatusMapping    bool `json:"statusMapping"`
+		AssetTemplates   bool `json:"assetTemplates"`
+	} `json:"capabilities"`
 }
 
 var requiredHandlers = []string{
@@ -88,6 +112,36 @@ func TestStairwayMapsSceneIDsAndTaskParents(t *testing.T) {
 	}
 }
 
+func TestKitsuBuildsExternalEntityURL(t *testing.T) {
+	vm, handlers := loadHandlers(t, "kitsu")
+	fn, callable := goja.AssertFunction(handlers.Get("getExternalEntityURL"))
+	if !callable {
+		t.Fatal("kitsu does not register getExternalEntityURL")
+	}
+
+	call := func(parentType string) string {
+		arg := vm.ToValue(map[string]any{
+			"apiUrl":     "https://kitsu.example.com/studio/?source=clustta#fragment",
+			"projectId":  "project-id",
+			"entityId":   "task-id",
+			"parentId":   "entity-id",
+			"parentType": parentType,
+		})
+		value, err := fn(goja.Undefined(), arg)
+		if err != nil {
+			t.Fatalf("getExternalEntityURL failed: %v", err)
+		}
+		return value.String()
+	}
+
+	if got := call("Shot"); got != "https://kitsu.example.com/studio/productions/project-id/shots/entity-id" {
+		t.Fatalf("unexpected shot url: %q", got)
+	}
+	if got := call("Character"); got != "https://kitsu.example.com/studio/productions/project-id/assets/entity-id" {
+		t.Fatalf("unexpected asset url: %q", got)
+	}
+}
+
 func TestExtensionPackageMetadata(t *testing.T) {
 	for _, extensionID := range []string{"ayon", "kitsu", "stairway"} {
 		t.Run(extensionID, func(t *testing.T) {
@@ -102,6 +156,12 @@ func TestExtensionPackageMetadata(t *testing.T) {
 			}
 			if metadata.Maintainer != "Eaxum" {
 				t.Fatalf("expected Eaxum maintainer, got %q", metadata.Maintainer)
+			}
+			if metadata.Mapping == nil || metadata.Mapping.DefaultPreset == "" || len(metadata.Mapping.Presets) == 0 || len(metadata.Mapping.Placeholders) == 0 {
+				t.Fatalf("%s manifest must declare mapping defaultPreset, presets, and placeholders", extensionID)
+			}
+			if !metadata.Mapping.Capabilities.DirectoryMapping {
+				t.Fatalf("%s manifest must declare directoryMapping capability", extensionID)
 			}
 			if metadata.Icon == "" {
 				return

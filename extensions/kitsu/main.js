@@ -215,6 +215,25 @@
     return null;
   }
 
+  function getExternalEntityURL(input) {
+    var rawApiUrl = String(input.apiUrl || "").trim();
+    if (!/^https?:\/\/[^/?#]+/i.test(rawApiUrl)) {
+      return "";
+    }
+    var baseUrl = rawApiUrl.split("#")[0].split("?")[0].replace(/\/+$/, "");
+    var parentId = input.parentId || "";
+    var parentType = input.parentType || "";
+    if (!parentId && input.entityId) {
+      var task = request("GET", "/api/data/tasks/" + encodeURIComponent(input.entityId));
+      parentId = task && task.entity_id ? task.entity_id : "";
+    }
+    if (!input.projectId || !parentId) {
+      return "";
+    }
+    var section = String(parentType).trim().toLowerCase() === "shot" ? "shots" : "assets";
+    return baseUrl + "/productions/" + encodeURIComponent(input.projectId) + "/" + section + "/" + encodeURIComponent(parentId);
+  }
+
   clustta.register({
     getProjects: getProjects,
     getProjectCollections: getProjectCollections,
@@ -223,6 +242,7 @@
     getAssetTypes: getAssetTypes,
     getTaskStatuses: getTaskStatuses,
     updateAssetStatus: updateAssetStatus,
-    uploadPreview: uploadPreview
+    uploadPreview: uploadPreview,
+    getExternalEntityURL: getExternalEntityURL
   });
 }());

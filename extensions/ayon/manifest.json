@@ -36,5 +36,48 @@
       "userName": "attrib.fullName",
       "userEmail": "attrib.email"
     }
+  },
+  "mapping": {
+    "defaultPreset": "ayon-hierarchy",
+    "defaultStyle": "lowercase",
+    "presets": [
+      {
+        "id": "ayon-hierarchy",
+        "name": "AYON Hierarchy",
+        "templates": [
+          {
+            "id": "asset",
+            "name": "Assets",
+            "icon": "package",
+            "entityType": "asset",
+            "template": "Assets/<CollectionType>/<Asset>/<OutputName><TemplateExtension>"
+          },
+          {
+            "id": "shot",
+            "name": "Shots",
+            "icon": "clapboard",
+            "entityType": "shot",
+            "template": "Episodes/<Episode>/<Sequence>/<Shot>/<OutputName><TemplateExtension>"
+          }
+        ]
+      }
+    ],
+    "placeholders": [
+      { "key": "<Folder>", "label": "Folder", "icon": "folder", "entityType": "folder", "sample": "folder01" },
+      { "key": "<Episode>", "label": "Episode", "icon": "film-reel", "entityType": "episode", "sample": "ep01" },
+      { "key": "<Sequence>", "label": "Sequence", "icon": "film-strip", "entityType": "sequence", "sample": "seq001" },
+      { "key": "<Shot>", "label": "Shot", "icon": "clapboard", "entityType": "shot", "sample": "shot010" },
+      { "key": "<Asset>", "label": "Asset", "icon": "cube", "entityType": "asset", "sample": "hero" },
+      { "key": "<CollectionType>", "label": "CollectionType", "icon": "folder", "sample": "character" },
+      { "key": "<AssetType>", "label": "AssetType", "icon": "file", "sample": "modeling" },
+      { "key": "<OutputName>", "label": "OutputName", "icon": "file-name", "sample": "hero-modeling" },
+      { "key": "<TemplateExtension>", "label": "TemplateExtension", "icon": "extension", "sample": ".ext" }
+    ],
+    "capabilities": {
+      "directoryMapping": true,
+      "taskOutputs": true,
+      "statusMapping": true,
+      "assetTemplates": true
+    }
   }
 }
