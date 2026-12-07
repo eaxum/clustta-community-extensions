@@ -4,16 +4,13 @@
   var MAX_PAGES = 1000;
   var MAX_UPLOAD_POLLS = 120;
   var UPLOAD_POLL_INTERVAL_MS = 1000;
-  var STAIRWAY_AGENT = "clustta-stairway-extension/1.1.0";
 
   function http(method, path, body, headers) {
-    var requestHeaders = headers || {};
-    requestHeaders["Clustta-Agent"] = STAIRWAY_AGENT;
     return clustta.http({
       method: method,
       path: API_PREFIX + path,
       body: body,
-      headers: requestHeaders
+      headers: headers || {}
     });
   }
 
@@ -55,8 +52,8 @@
   }
 
   function sceneDisplayName(scene) {
-    if (scene.name) {
-      return scene.name;
+    if (scene.title) {
+      return scene.title;
     }
     return "SC" + String(scene.number).padStart(3, "0");
   }
@@ -75,6 +72,13 @@
     }, 0);
   }
 
+  function sceneTaskCount(scene) {
+    var taskCounts = scene.taskCounts || {};
+    return Object.keys(taskCounts).reduce(function (total, status) {
+      return total + Number(taskCounts[status] || 0);
+    }, 0);
+  }
+
   function getProjects() {
     return collect("/projects").map(function (project) {
       var taskCount = projectTaskCount(project);
@@ -88,12 +92,13 @@
   }
 
   function getProjectScenes(projectId) {
-    return collect("/projects/" + encodeURIComponent(projectId) + "/scenes");
+    return collect(appendQuery("/scenes", "projectId", projectId));
   }
 
   function getProjectCollections(input) {
     return getProjectScenes(input.projectId).map(function (scene) {
       var name = sceneDisplayName(scene);
+      var taskCount = sceneTaskCount(scene);
       return {
         id: sceneId(scene),
         name: name,
@@ -101,9 +106,12 @@
         path: name,
         metadata: {
           number: scene.number,
-          task_count: scene.taskCount
+          title: scene.title,
+          description: scene.description,
+          sort_order: scene.sortOrder,
+          task_counts: scene.taskCounts || {}
         },
-        has_assets: scene.taskCount > 0
+        has_assets: taskCount > 0
       };
     });
   }
@@ -116,15 +124,6 @@
     return taskTypesById;
   }
 
-  function getScenesByNumber(projectId) {
-    var scenesByNumber = {};
-    getProjectScenes(projectId).forEach(function (scene) {
-      sceneId(scene);
-      scenesByNumber[String(scene.number)] = scene;
-    });
-    return scenesByNumber;
-  }
-
   function assigneeIds(task) {
     if (!task.assignee || !task.assignee.id) {
       return [];
@@ -134,18 +133,16 @@
 
   function getProjectAssets(input) {
     var taskTypesById = getTaskTypesById();
-    var scenesByNumber = getScenesByNumber(input.projectId);
     var path = appendQuery("/tasks", "projectId", input.projectId);
     path = appendQuery(path, "sort", "scene");
     return collect(path).map(function (task) {
-      var scene = scenesByNumber[String(task.sceneNumber)] || {};
-      if (!scene.id) {
-        throw new Error("Stairway task references an unknown scene");
+      if (!task.sceneId) {
+        throw new Error("Stairway task does not reference a scene");
       }
       var taskType = taskTypesById[task.taskType] || {};
       return {
         id: task.id,
-        parent_id: scene.id,
+        parent_id: task.sceneId,
         name: task.key || task.title,
         type: "asset",
         status: task.status,
@@ -157,6 +154,7 @@
         metadata: {
           title: task.title,
           scene_number: task.sceneNumber,
+          scene_id: task.sceneId,
           department_id: task.departmentId,
           difficulty: task.difficulty,
           allowed_transitions: task.allowedTransitions || [],
@@ -253,8 +251,13 @@
       headers: upload.upload.headers || {},
       skipAuthentication: true
     });
-    request("POST", "/uploads/" + encodeURIComponent(upload.id) + "/complete", {});
-    waitForReadyUpload(upload.id);
+    var completedUpload = request("POST", "/uploads/" + encodeURIComponent(upload.id) + "/complete", {});
+    if (completedUpload.status === "rejected" || completedUpload.status === "expired") {
+      throw new Error(completedUpload.rejectionReason || "Stairway rejected the preview upload");
+    }
+    if (completedUpload.status !== "ready") {
+      waitForReadyUpload(upload.id);
+    }
     var attachment = { uploadId: upload.id };
     if (input.comment) {
       attachment.comment = input.comment;
@@ -265,10 +268,6 @@
     return null;
   }
 
-  function getExternalEntityURL() {
-    return "";
-  }
-
   clustta.register({
     getProjects: getProjects,
     getProjectCollections: getProjectCollections,
@@ -277,7 +276,6 @@
     getAssetTypes: getAssetTypes,
     getTaskStatuses: getTaskStatuses,
     updateAssetStatus: updateAssetStatus,
-    uploadPreview: uploadPreview,
-    getExternalEntityURL: getExternalEntityURL
+    uploadPreview: uploadPreview
   });
 }());

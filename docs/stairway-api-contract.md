@@ -8,12 +8,14 @@ Status mapping is intentionally deferred. Stairway statuses describe a constrain
 
 ## Authentication
 
-- API and issuer: `https://api.projectstairway.net`
+- Live API and issuer: `https://api.projectstairway.net`
+- Development API and issuer: `https://dev-api.projectstairway.net`
 - Client: `clustta-desktop`
 - Flow: OIDC Authorization Code with PKCE
 - Validation: `GET /oauth/userinfo`
 - Scopes: `openid profile catalog:read tasks:read tasks:write comments:write files:write offline_access`
-- Resource: `https://api.projectstairway.net/external`
+- Live resource: `https://api.projectstairway.net/external`
+- Development resource: `https://dev-api.projectstairway.net/external`
 
 Clustta stores the access and refresh tokens in its credential store. The extension host refreshes an expiring access token before invoking an extension handler.
 
@@ -22,27 +24,27 @@ Clustta stores the access and refresh tokens in its credential store. The extens
 | Stairway | Clustta | Notes |
 | --- | --- | --- |
 | Project | External project | Task counts are shown as project statistics. |
-| Scene | Collection | `scene.id` is the stable external ID. `scene.name` is used when present, otherwise `SC###`. |
+| Scene | Collection | `scene.id` is the stable external ID. `scene.title` is used when present, otherwise `SC###`. |
 | Task type | Asset type | Task type IDs remain stable mapping keys. |
-| Task | Asset | The task belongs to the scene matched by `sceneNumber`. |
+| Task | Asset | `task.sceneId` is used as the stable parent collection ID. |
 | Assignee | Asset assignees | Stairway's optional single assignee becomes a zero-or-one item list. |
 | Department, difficulty, version, transitions | Asset metadata | Preserved for sync and diagnostics. |
 | Status | Status string only | Read and write mapping UI is disabled by returning no statuses. |
 
-The current API schema does not yet declare `Scene.id` or `Scene.name`. The extension assumes both may be returned, as agreed. `id` is required for synchronization; the display name has a deterministic fallback.
+The API declares stable scene IDs and titles. A scene ID is required for synchronization; the display name has a deterministic fallback.
 
 ## Endpoints used
 
 | Method and path | Use |
 | --- | --- |
 | `GET /projects` | List accessible projects. |
-| `GET /projects/{projectId}/scenes` | Build scene collections. |
+| `GET /scenes?projectId={projectId}` | Build scene collections. |
 | `GET /task-types` | Build Clustta asset type choices. |
 | `GET /tasks?projectId={projectId}` | Build task assets. |
 | `POST /uploads` | Create a presigned preview upload. |
 | `PUT {presignedUrl}` | Upload preview bytes without OIDC credentials. |
-| `POST /uploads/{uploadId}/complete` | Start verification and scanning. |
-| `GET /uploads/{uploadId}` | Poll until the upload is ready or rejected. |
+| `POST /uploads/{uploadId}/complete` | Complete verification and scanning. |
+| `GET /uploads/{uploadId}` | Fallback polling when completion is not yet final. |
 | `POST /tasks/{taskId}/previews` | Attach the ready upload and optional comment. |
 
 List endpoints use cursor pagination with a limit of 100. The extension caps pagination and upload polling to prevent an unbounded host invocation.

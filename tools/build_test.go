@@ -15,7 +15,7 @@ func TestBuildAllCreatesInstallablePackages(t *testing.T) {
 	versions := map[string]string{
 		"ayon":     "1.0.0",
 		"kitsu":    "1.0.0",
-		"stairway": "1.1.0",
+		"stairway": "1.4.0",
 	}
 	for id, version := range versions {
 		packagePath := filepath.Join(destination, id+"-"+version+".clx")

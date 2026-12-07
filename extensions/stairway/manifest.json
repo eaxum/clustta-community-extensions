@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "stairway",
   "name": "Stairway",
-  "version": "1.1.0",
+  "version": "1.4.0",
   "minimumClusttaVersion": "0.4.43",
   "entrypoint": "main.js",
   "integrationApiVersion": 1,
@@ -17,15 +17,17 @@
     "statuses.read",
     "task.status.write",
     "task.comment.write",
-    "preview.upload",
-    "entity-url.read"
+    "preview.upload"
   ],
   "networkHosts": ["$apiUrl"],
   "authentication": {
     "type": "oidc",
     "apiUrl": "https://api.projectstairway.net",
     "issuer": "https://api.projectstairway.net",
-    "clientId": "clustta-desktop",
+    "developmentApiUrl": "https://dev-api.projectstairway.net",
+    "developmentIssuer": "https://dev-api.projectstairway.net",
+    "developmentResource": "https://dev-api.projectstairway.net/external",
+    "clientId": "stw_JmQKwZ3FBZQ_faFB",
     "scopes": [
       "openid",
       "profile",
@@ -33,8 +35,7 @@
       "tasks:read",
       "tasks:write",
       "comments:write",
-      "files:write",
-      "offline_access"
+      "files:write"
     ],
     "resource": "https://api.projectstairway.net/external",
     "header": "Authorization",

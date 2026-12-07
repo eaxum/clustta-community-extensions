@@ -48,16 +48,23 @@ func TestStairwayMapsSceneIDsAndTaskParents(t *testing.T) {
 			return map[string]any{"status": 200, "body": map[string]any{
 				"data": []map[string]any{{"id": "animation", "name": "Animation"}},
 			}}
-		case strings.Contains(path, "/external/v1/projects/project-1/scenes"):
+		case strings.Contains(path, "/external/v1/scenes?"):
+			if !strings.Contains(path, "projectId=project-1") {
+				t.Fatalf("Stairway scene request is missing projectId: %s", path)
+			}
 			return map[string]any{"status": 200, "body": map[string]any{
-				"data": []map[string]any{{"id": "scene-12", "number": 12, "taskCount": 1}},
+				"data": []map[string]any{{
+					"id": "scene-12", "number": 12, "title": "Opening",
+					"taskCounts": map[string]any{"claimed": 1},
+				}},
 				"page": map[string]any{"hasMore": false, "nextCursor": nil},
 			}}
 		case strings.Contains(path, "/external/v1/tasks?"):
 			return map[string]any{"status": 200, "body": map[string]any{
 				"data": []map[string]any{{
 					"id": "task-1", "key": "S012-A", "title": "Animate shot",
-					"sceneNumber": 12, "taskType": "animation", "status": "claimed",
+					"sceneId": "scene-12", "sceneNumber": 12,
+					"taskType": "animation", "status": "claimed",
 				}},
 				"page": map[string]any{"hasMore": false, "nextCursor": nil},
 			}}
@@ -68,7 +75,7 @@ func TestStairwayMapsSceneIDsAndTaskParents(t *testing.T) {
 	})
 
 	collections := invokeHandler(t, vm, handlers, "getProjectCollections", map[string]any{"projectId": "project-1"})
-	if collections[0]["id"] != "scene-12" || collections[0]["name"] != "SC012" {
+	if collections[0]["id"] != "scene-12" || collections[0]["name"] != "Opening" {
 		t.Fatalf("unexpected scene mapping: %#v", collections[0])
 	}
 	assets := invokeHandler(t, vm, handlers, "getProjectAssets", map[string]any{"projectId": "project-1"})
