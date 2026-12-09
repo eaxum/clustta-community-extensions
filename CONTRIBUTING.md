@@ -31,6 +31,7 @@ extensions/<id>/
 
 ### Manifest Requirements (`manifest.json`)
 
+
 Every extension manifest must declare:
 
 - `schemaVersion`: `1`
