@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/zip"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -37,4 +38,178 @@ func TestBuildAllCreatesInstallablePackages(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+func TestBuildSingleExtensionWithMetadataIsDeterministic(t *testing.T) {
+	outA := t.TempDir()
+	outB := t.TempDir()
+	timestamp := "2026-12-09T12:00:00Z"
+
+	cfgA := buildConfig{
+		source:      filepath.Join("..", "extensions"),
+		out:         outA,
+		extension:   "stairway",
+		repo:        "eaxum/clustta-community-extensions",
+		metadata:    true,
+		publishedAt: timestamp,
+	}
+	if err := run(cfgA); err != nil {
+		t.Fatal(err)
+	}
+
+	cfgB := cfgA
+	cfgB.out = outB
+	if err := run(cfgB); err != nil {
+		t.Fatal(err)
+	}
+
+	metaA := readMetadataFile(t, filepath.Join(outA, "stairway-1.4.0.metadata.json"))
+	metaB := readMetadataFile(t, filepath.Join(outB, "stairway-1.4.0.metadata.json"))
+
+	if metaA.ID != "stairway" || metaA.Publisher.ID != "eaxum" || metaA.Publisher.Name != "Eaxum" {
+		t.Fatalf("unexpected extension metadata: %#v", metaA)
+	}
+	if metaA.Version.PackageSHA256 == "" || metaA.Version.ContentSHA256 == "" {
+		t.Fatalf("expected non-empty digests: %#v", metaA.Version)
+	}
+	if metaA.Version.PackageSHA256 != metaB.Version.PackageSHA256 {
+		t.Fatalf("packageSha256 is not deterministic: %s vs %s", metaA.Version.PackageSHA256, metaB.Version.PackageSHA256)
+	}
+	if metaA.Version.ContentSHA256 != metaB.Version.ContentSHA256 {
+		t.Fatalf("contentSha256 is not deterministic: %s vs %s", metaA.Version.ContentSHA256, metaB.Version.ContentSHA256)
+	}
+	wantURL := "https://github.com/eaxum/clustta-community-extensions/releases/download/stairway-1.4.0/stairway-1.4.0.clx"
+	if metaA.Version.DownloadURL != wantURL {
+		t.Fatalf("unexpected downloadUrl: got %q, want %q", metaA.Version.DownloadURL, wantURL)
+	}
+}
+
+func TestMergeMetadataSortsAndAppliesOverrides(t *testing.T) {
+	metadataDir := t.TempDir()
+	registryPath := filepath.Join(t.TempDir(), "registry.json")
+	overridesPath := filepath.Join(t.TempDir(), "overrides.json")
+
+	fixtures := []struct {
+		file string
+		item extensionMetadata
+	}{
+		{
+			file: "stairway-1.2.0.metadata.json",
+			item: extensionMetadata{
+				ID:        "stairway",
+				Name:      "Stairway",
+				Publisher: publisher{ID: "eaxum", Name: "Eaxum"},
+				Version: versionEntry{
+					Version:               "1.2.0",
+					MinimumClusttaVersion: "0.4.43",
+					DownloadURL:           "https://example.com/stairway-1.2.0.clx",
+					PackageSHA256:         "aaa",
+					ContentSHA256:         "bbb",
+					PublishedAt:           "2026-12-01T00:00:00Z",
+					Status:                statusActive,
+				},
+			},
+		},
+		{
+			file: "stairway-1.4.0.metadata.json",
+			item: extensionMetadata{
+				ID:        "stairway",
+				Name:      "Stairway",
+				Publisher: publisher{ID: "eaxum", Name: "Eaxum"},
+				Version: versionEntry{
+					Version:               "1.4.0",
+					MinimumClusttaVersion: "0.4.43",
+					DownloadURL:           "https://example.com/stairway-1.4.0.clx",
+					PackageSHA256:         "ccc",
+					ContentSHA256:         "ddd",
+					PublishedAt:           "2026-12-09T00:00:00Z",
+					Status:                statusActive,
+				},
+			},
+		},
+		{
+			file: "ayon-1.0.0.metadata.json",
+			item: extensionMetadata{
+				ID:        "ayon",
+				Name:      "AYON",
+				Publisher: publisher{ID: "eaxum", Name: "Eaxum"},
+				Version: versionEntry{
+					Version:               "1.0.0",
+					MinimumClusttaVersion: "0.4.43",
+					DownloadURL:           "https://example.com/ayon-1.0.0.clx",
+					PackageSHA256:         "eee",
+					ContentSHA256:         "fff",
+					PublishedAt:           "2026-12-01T00:00:00Z",
+					Status:                statusActive,
+				},
+			},
+		},
+	}
+
+	for _, fixture := range fixtures {
+		if err := writeJSONFile(filepath.Join(metadataDir, fixture.file), fixture.item); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	overrides := overridesDocument{
+		Versions: []versionOverride{
+			{
+				ID:                 "stairway",
+				Version:            "1.2.0",
+				Status:             statusRevoked,
+				Reason:             "Superseded due to scene pagination fix",
+				ReplacementVersion: "1.4.0",
+			},
+		},
+	}
+	if err := writeJSONFile(overridesPath, overrides); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := buildConfig{
+		mergeMetadata: metadataDir,
+		registryPath:  registryPath,
+		overridesPath: overridesPath,
+		publishedAt:   "2026-12-09T12:00:00Z",
+	}
+	if err := run(cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := os.ReadFile(registryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := registryDocument{}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+
+	if doc.SchemaVersion != 1 || len(doc.Extensions) != 2 {
+		t.Fatalf("unexpected registry document: %#v", doc)
+	}
+	if doc.Extensions[0].ID != "ayon" || doc.Extensions[1].ID != "stairway" {
+		t.Fatalf("extensions not sorted by id: %#v", doc.Extensions)
+	}
+	stairwayVersions := doc.Extensions[1].Versions
+	if len(stairwayVersions) != 2 || stairwayVersions[0].Version != "1.4.0" || stairwayVersions[1].Version != "1.2.0" {
+		t.Fatalf("versions not sorted descending: %#v", stairwayVersions)
+	}
+	if stairwayVersions[1].Status != statusRevoked || stairwayVersions[1].ReplacementVersion != "1.4.0" {
+		t.Fatalf("override not applied: %#v", stairwayVersions[1])
+	}
+}
+
+func readMetadataFile(t *testing.T, path string) extensionMetadata {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	item := extensionMetadata{}
+	if err := json.Unmarshal(data, &item); err != nil {
+		t.Fatal(err)
+	}
+	return item
 }

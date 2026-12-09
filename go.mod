@@ -1,4 +1,4 @@
-module github.com/clustta/clustta-community-extensions
+module github.com/eaxum/clustta-community-extensions
 
 go 1.27.2
 
