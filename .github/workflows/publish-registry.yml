@@ -61,9 +61,18 @@ jobs:
           done < assets.tsv
 
       - name: Build registry.json
+        env:
+          REGISTRY_SIGNING_KEY: ${{ secrets.REGISTRY_SIGNING_KEY }}
+          REGISTRY_SIGNING_KEY_ID: ${{ vars.REGISTRY_SIGNING_KEY_ID || 'eaxum-extensions-2026' }}
         run: |
           set -euo pipefail
-          go run ./tools/build.go -merge-metadata metadata -overrides registry/overrides.json -registry site/registry.json
+          if [ -n "${REGISTRY_SIGNING_KEY:-}" ]; then
+            go run ./tools/build.go -merge-metadata metadata -overrides registry/overrides.json -registry site/registry.json -sign-key-env REGISTRY_SIGNING_KEY -key-id "$REGISTRY_SIGNING_KEY_ID"
+            jq . site/registry.json.sig
+          else
+            echo "::warning::REGISTRY_SIGNING_KEY secret is not configured; publishing unsigned registry.json"
+            go run ./tools/build.go -merge-metadata metadata -overrides registry/overrides.json -registry site/registry.json
+          fi
           jq . site/registry.json
 
       - name: Upload Pages artifact

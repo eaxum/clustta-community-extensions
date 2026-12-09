@@ -2,6 +2,9 @@ package main
 
 import (
 	"archive/zip"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -198,6 +201,55 @@ func TestMergeMetadataSortsAndAppliesOverrides(t *testing.T) {
 	}
 	if stairwayVersions[1].Status != statusRevoked || stairwayVersions[1].ReplacementVersion != "1.4.0" {
 		t.Fatalf("override not applied: %#v", stairwayVersions[1])
+	}
+}
+
+func TestSignRegistryProducesVerifiableSignature(t *testing.T) {
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	registryPath := filepath.Join(t.TempDir(), "registry.json")
+	doc := registryDocument{
+		SchemaVersion: registrySchemaVersion,
+		GeneratedAt:   "2026-12-09T12:00:00Z",
+		Extensions:    []registryExtension{},
+	}
+	if err := writeJSONFile(registryPath, doc); err != nil {
+		t.Fatal(err)
+	}
+
+	seedB64 := base64.StdEncoding.EncodeToString(privateKey.Seed())
+	if err := signRegistryFile(registryPath, seedB64, "test-key", "2026-12-09T12:00:00Z"); err != nil {
+		t.Fatal(err)
+	}
+
+	payload, err := os.ReadFile(registryPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sigData, err := os.ReadFile(registryPath + signatureFileSuffix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig := registrySignature{}
+	if err := json.Unmarshal(sigData, &sig); err != nil {
+		t.Fatal(err)
+	}
+	if sig.KeyID != "test-key" || sig.Algorithm != signatureAlgorithmEd25519 {
+		t.Fatalf("unexpected signature metadata: %#v", sig)
+	}
+	rawSig, err := base64.StdEncoding.DecodeString(sig.Signature)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ed25519.Verify(publicKey, payload, rawSig) {
+		t.Fatal("expected signature to verify against exact registry bytes")
+	}
+	tampered := append([]byte(nil), payload...)
+	tampered[0] = ' '
+	if ed25519.Verify(publicKey, tampered, rawSig) {
+		t.Fatal("expected signature verification to fail on modified payload")
 	}
 }
 

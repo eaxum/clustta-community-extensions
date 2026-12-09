@@ -2,7 +2,10 @@ package main
 
 import (
 	"archive/zip"
+	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -18,20 +21,23 @@ import (
 )
 
 const (
-	manifestFileName      = "manifest.json"
-	metadataFileSuffix    = ".metadata.json"
-	packageFileSuffix     = ".clx"
-	defaultSourceDir      = "extensions"
-	defaultOutputDir      = "dist"
-	defaultGitHubRepo     = "eaxum/clustta-community-extensions"
-	defaultPublisherName  = "Community"
-	registrySchemaVersion = 1
-	statusActive          = "active"
-	statusDeprecated      = "deprecated"
-	statusRevoked         = "revoked"
-	outputDirPermission   = 0o755
-	outputFilePermission  = 0o644
-	semVerCorePartCount   = 3
+	manifestFileName          = "manifest.json"
+	metadataFileSuffix        = ".metadata.json"
+	packageFileSuffix         = ".clx"
+	signatureFileSuffix       = ".sig"
+	signatureAlgorithmEd25519 = "ed25519"
+	defaultSigningKeyID       = "eaxum-extensions-2026"
+	defaultSourceDir          = "extensions"
+	defaultOutputDir          = "dist"
+	defaultGitHubRepo         = "eaxum/clustta-community-extensions"
+	defaultPublisherName      = "Community"
+	registrySchemaVersion     = 1
+	statusActive              = "active"
+	statusDeprecated          = "deprecated"
+	statusRevoked             = "revoked"
+	outputDirPermission       = 0o755
+	outputFilePermission      = 0o644
+	semVerCorePartCount       = 3
 )
 
 var packageTimestamp = time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
@@ -46,6 +52,9 @@ type buildConfig struct {
 	mergeMetadata string
 	overridesPath string
 	publishedAt   string
+	keygen        bool
+	signKeyEnv    string
+	keyID         string
 }
 
 type manifest struct {
@@ -110,6 +119,15 @@ type versionOverride struct {
 	ReplacementVersion string `json:"replacementVersion,omitempty"`
 }
 
+type registrySignature struct {
+	SchemaVersion int    `json:"schemaVersion"`
+	Algorithm     string `json:"algorithm"`
+	KeyID         string `json:"keyId"`
+	SignedAt      string `json:"signedAt"`
+	PayloadSHA256 string `json:"payloadSha256"`
+	Signature     string `json:"signature"`
+}
+
 func main() {
 	cfg := parseFlags()
 	if err := run(cfg); err != nil {
@@ -129,11 +147,17 @@ func parseFlags() buildConfig {
 	flag.StringVar(&cfg.mergeMetadata, "merge-metadata", "", "directory of *.metadata.json files to merge into -registry")
 	flag.StringVar(&cfg.overridesPath, "overrides", "", "optional path to registry/overrides.json")
 	flag.StringVar(&cfg.publishedAt, "published-at", "", "RFC3339 UTC timestamp for generated metadata")
+	flag.BoolVar(&cfg.keygen, "keygen", false, "generate an Ed25519 registry signing keypair and exit")
+	flag.StringVar(&cfg.signKeyEnv, "sign-key-env", "", "environment variable holding base64 Ed25519 private key")
+	flag.StringVar(&cfg.keyID, "key-id", defaultSigningKeyID, "key identifier recorded in registry.json.sig")
 	flag.Parse()
 	return cfg
 }
 
 func run(cfg buildConfig) error {
+	if cfg.keygen {
+		return printKeyPair(cfg.keyID)
+	}
 	timestamp, err := resolveTimestamp(cfg.publishedAt)
 	if err != nil {
 		return err
@@ -164,7 +188,17 @@ func run(cfg buildConfig) error {
 		return err
 	}
 	doc := buildRegistryDocument(items, overrides, timestamp)
-	return writeJSONFile(cfg.registryPath, doc)
+	if err := writeJSONFile(cfg.registryPath, doc); err != nil {
+		return err
+	}
+	if cfg.signKeyEnv == "" {
+		return nil
+	}
+	encodedKey := strings.TrimSpace(os.Getenv(cfg.signKeyEnv))
+	if encodedKey == "" {
+		return fmt.Errorf("signing key environment variable %s is empty", cfg.signKeyEnv)
+	}
+	return signRegistryFile(cfg.registryPath, encodedKey, cfg.keyID, timestamp)
 }
 
 func resolveTimestamp(raw string) (string, error) {
@@ -620,4 +654,52 @@ func writeJSONFile(path string, value any) error {
 	}
 	encoded = append(encoded, '\n')
 	return os.WriteFile(path, encoded, outputFilePermission)
+}
+
+func printKeyPair(keyID string) error {
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("KEY_ID=%s\n", fallbackString(keyID, defaultSigningKeyID))
+	fmt.Printf("REGISTRY_SIGNING_KEY=%s\n", base64.StdEncoding.EncodeToString(privateKey.Seed()))
+	fmt.Printf("REGISTRY_PUBLIC_KEY=%s\n", base64.StdEncoding.EncodeToString(publicKey))
+	return nil
+}
+
+func signRegistryFile(registryPath, encodedKey, keyID, signedAt string) error {
+	privateKey, err := decodePrivateKey(encodedKey)
+	if err != nil {
+		return err
+	}
+	payload, err := os.ReadFile(registryPath)
+	if err != nil {
+		return err
+	}
+	digest := sha256.Sum256(payload)
+	sig := ed25519.Sign(privateKey, payload)
+	envelope := registrySignature{
+		SchemaVersion: registrySchemaVersion,
+		Algorithm:     signatureAlgorithmEd25519,
+		KeyID:         fallbackString(keyID, defaultSigningKeyID),
+		SignedAt:      signedAt,
+		PayloadSHA256: hex.EncodeToString(digest[:]),
+		Signature:     base64.StdEncoding.EncodeToString(sig),
+	}
+	return writeJSONFile(registryPath+signatureFileSuffix, envelope)
+}
+
+func decodePrivateKey(encoded string) (ed25519.PrivateKey, error) {
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(encoded))
+	if err != nil {
+		return nil, fmt.Errorf("decode signing key: %w", err)
+	}
+	switch len(raw) {
+	case ed25519.SeedSize:
+		return ed25519.NewKeyFromSeed(raw), nil
+	case ed25519.PrivateKeySize:
+		return ed25519.PrivateKey(raw), nil
+	default:
+		return nil, fmt.Errorf("invalid Ed25519 signing key length %d", len(raw))
+	}
 }
