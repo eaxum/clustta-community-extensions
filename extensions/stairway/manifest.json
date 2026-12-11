@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "stairway",
   "name": "Stairway",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "minimumClusttaVersion": "0.4.43",
   "entrypoint": "main.js",
   "integrationApiVersion": 1,
@@ -14,8 +14,6 @@
     "hierarchy.read",
     "tasks.read",
     "types.read",
-    "statuses.read",
-    "task.status.write",
     "task.comment.write",
     "preview.upload"
   ],

@@ -95,25 +95,56 @@
     return collect(appendQuery("/scenes", "projectId", projectId));
   }
 
+  function getProjectEntities(projectId) {
+    return collect("/projects/" + encodeURIComponent(projectId) + "/entities");
+  }
+
+  function mapSceneCollection(scene) {
+    var name = sceneDisplayName(scene);
+    var taskCount = sceneTaskCount(scene);
+    return {
+      id: sceneId(scene),
+      name: name,
+      type: "scene",
+      entity_type: "scene",
+      path: name,
+      metadata: {
+        number: scene.number,
+        title: scene.title,
+        description: scene.description,
+        sort_order: scene.sortOrder,
+        task_counts: scene.taskCounts || {}
+      },
+      has_assets: taskCount > 0
+    };
+  }
+
+  function mapEntityCollection(entity) {
+    if (!entity.id) {
+      throw new Error("Stairway returned an entity without an id");
+    }
+    return {
+      id: entity.id,
+      parent_id: entity.parentId || "",
+      name: entity.name,
+      type: entity.type,
+      entity_type: entity.type,
+      path: entity.name,
+      metadata: {
+        description: entity.description,
+        data: entity.data || {},
+        task_counts: entity.taskCounts || {},
+        source_version: entity.version,
+        updated_at: entity.updatedAt
+      },
+      has_assets: Number(entity.taskCount || 0) > 0
+    };
+  }
+
   function getProjectCollections(input) {
-    return getProjectScenes(input.projectId).map(function (scene) {
-      var name = sceneDisplayName(scene);
-      var taskCount = sceneTaskCount(scene);
-      return {
-        id: sceneId(scene),
-        name: name,
-        type: "scene",
-        path: name,
-        metadata: {
-          number: scene.number,
-          title: scene.title,
-          description: scene.description,
-          sort_order: scene.sortOrder,
-          task_counts: scene.taskCounts || {}
-        },
-        has_assets: taskCount > 0
-      };
-    });
+    var scenes = getProjectScenes(input.projectId).map(mapSceneCollection);
+    var entities = getProjectEntities(input.projectId).map(mapEntityCollection);
+    return scenes.concat(entities);
   }
 
   function getTaskTypesById() {
@@ -136,13 +167,14 @@
     var path = appendQuery("/tasks", "projectId", input.projectId);
     path = appendQuery(path, "sort", "scene");
     return collect(path).map(function (task) {
-      if (!task.sceneId) {
-        throw new Error("Stairway task does not reference a scene");
+      var parentId = task.entityId || task.sceneId;
+      if (!parentId) {
+        throw new Error("Stairway task does not reference an entity or scene");
       }
       var taskType = taskTypesById[task.taskType] || {};
       return {
         id: task.id,
-        parent_id: task.sceneId,
+        parent_id: parentId,
         name: task.key || task.title,
         type: "asset",
         status: task.status,
@@ -155,6 +187,8 @@
           title: task.title,
           scene_number: task.sceneNumber,
           scene_id: task.sceneId,
+          entity_id: task.entityId,
+          entity: task.entity || null,
           department_id: task.departmentId,
           difficulty: task.difficulty,
           allowed_transitions: task.allowedTransitions || [],
@@ -167,7 +201,19 @@
   }
 
   function getCollectionTypes() {
-    return [{ id: "scene", name: "Scene" }];
+    var types = request("GET", "/entity-types").map(function (entityType) {
+      return {
+        id: entityType.id,
+        name: entityType.name
+      };
+    });
+    var hasScene = types.some(function (entityType) {
+      return entityType.id === "scene";
+    });
+    if (!hasScene) {
+      types.push({ id: "scene", name: "Scene" });
+    }
+    return types;
   }
 
   function getAssetTypes() {
@@ -175,7 +221,7 @@
       return {
         id: taskType.id,
         name: taskType.name,
-        for_entity: "scene"
+        for_entity: taskType.forEntity || "scene"
       };
     });
   }

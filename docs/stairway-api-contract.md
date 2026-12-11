@@ -2,9 +2,9 @@
 
 ## Status
 
-The Stairway extension targets the supplied external API contract at `/external/v1`. It uses OIDC Authorization Code with PKCE and maps Stairway projects, scenes, task types, and tasks into Clustta's existing integration models.
+The Stairway extension targets the supplied external API contract at `/external/v1`. It uses OIDC Authorization Code with PKCE and maps Stairway projects, scenes, entities, task types, and tasks into Clustta's existing integration models.
 
-Status mapping is intentionally deferred. Stairway statuses describe a constrained task lifecycle, while Clustta statuses are project-defined workflow labels. The extension currently returns no external statuses and rejects status update requests as unsupported.
+Status mapping is intentionally deferred. Stairway statuses describe a constrained task lifecycle, while Clustta statuses are project-defined workflow labels. The extension does not declare status capabilities, returns no external statuses, and rejects status update requests as unsupported.
 
 ## Authentication
 
@@ -13,11 +13,11 @@ Status mapping is intentionally deferred. Stairway statuses describe a constrain
 - Client: `clustta-desktop`
 - Flow: OIDC Authorization Code with PKCE
 - Validation: `GET /oauth/userinfo`
-- Scopes: `openid profile catalog:read tasks:read tasks:write comments:write files:write offline_access`
+- Scopes: `openid profile catalog:read tasks:read tasks:write comments:write files:write`
 - Live resource: `https://api.projectstairway.net/external`
 - Development resource: `https://dev-api.projectstairway.net/external`
 
-Clustta stores the access and refresh tokens in its credential store. The extension host refreshes an expiring access token before invoking an extension handler.
+Clustta stores the access token in its credential store. Refresh tokens can be enabled later when the registered Stairway client permits the `offline_access` scope.
 
 ## Mapping
 
@@ -25,13 +25,14 @@ Clustta stores the access and refresh tokens in its credential store. The extens
 | --- | --- | --- |
 | Project | External project | Task counts are shown as project statistics. |
 | Scene | Collection | `scene.id` is the stable external ID. `scene.title` is used when present, otherwise `SC###`. |
+| Entity | Collection | Entity hierarchy is preserved with `entity.parentId`. |
 | Task type | Asset type | Task type IDs remain stable mapping keys. |
-| Task | Asset | `task.sceneId` is used as the stable parent collection ID. |
+| Task | Asset | `task.entityId` is preferred as the parent, with `task.sceneId` as the fallback. |
 | Assignee | Asset assignees | Stairway's optional single assignee becomes a zero-or-one item list. |
 | Department, difficulty, version, transitions | Asset metadata | Preserved for sync and diagnostics. |
 | Status | Status string only | Read and write mapping UI is disabled by returning no statuses. |
 
-The API declares stable scene IDs and titles. A scene ID is required for synchronization; the display name has a deterministic fallback.
+The API declares stable scene and entity IDs. Every task must reference an entity or scene collection; scene display names have a deterministic fallback.
 
 ## Endpoints used
 
@@ -39,6 +40,8 @@ The API declares stable scene IDs and titles. A scene ID is required for synchro
 | --- | --- |
 | `GET /projects` | List accessible projects. |
 | `GET /scenes?projectId={projectId}` | Build scene collections. |
+| `GET /projects/{projectId}/entities` | Build generic entity collections. |
+| `GET /entity-types` | Build Clustta collection type choices. |
 | `GET /task-types` | Build Clustta asset type choices. |
 | `GET /tasks?projectId={projectId}` | Build task assets. |
 | `POST /uploads` | Create a presigned preview upload. |
