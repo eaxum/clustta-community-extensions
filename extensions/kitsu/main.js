@@ -35,6 +35,7 @@
         id: "asset-type-" + assetType.id,
         name: assetType.name,
         type: "folder",
+        entity_type: "folder",
         path: assetType.name,
         has_assets: false
       };
@@ -47,6 +48,7 @@
         parent_id: input.projectId,
         name: episode.name,
         type: "episode",
+        entity_type: "episode",
         path: episode.name,
         has_assets: false
       });
@@ -59,6 +61,7 @@
         parent_id: sequence.parent_id || "",
         name: sequence.name,
         type: "sequence",
+        entity_type: "sequence",
         path: sequence.name,
         has_assets: false
       });
@@ -71,6 +74,7 @@
         parent_id: shot.sequence_id || shot.parent_id || "",
         name: shot.name,
         type: "shot",
+        entity_type: "shot",
         path: shot.name,
         has_assets: true
       });
@@ -83,6 +87,7 @@
         parent_id: edit.episode_id || edit.parent_id || "",
         name: edit.name,
         type: "edit",
+        entity_type: "edit",
         path: edit.name,
         metadata: edit.data || {},
         has_assets: true
@@ -98,6 +103,7 @@
         parent_id: assetTypeId ? "asset-type-" + assetTypeId : "",
         name: asset.name,
         type: assetTypeName,
+        entity_type: "asset",
         path: asset.name,
         metadata: asset.data || {},
         has_assets: true
@@ -136,14 +142,6 @@
       { id: "shot", name: "Shot" },
       { id: "edit", name: "Edit" }
     ];
-    try {
-      var assetTypes = request("GET", "/api/data/asset-types");
-      assetTypes.forEach(function (assetType) {
-        types.push({ id: assetType.id, name: assetType.name });
-      });
-    } catch (error) {
-      return types;
-    }
     return types;
   }
 

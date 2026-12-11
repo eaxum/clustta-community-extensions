@@ -43,6 +43,7 @@
         parent_id: resolvedParent,
         name: name,
         type: folder.folderType,
+        entity_type: String(folder.folderType || "folder").toLowerCase(),
         path: path,
         has_assets: !!folder.hasTasks
       });

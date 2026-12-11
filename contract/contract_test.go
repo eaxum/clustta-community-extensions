@@ -83,6 +83,11 @@ func TestStairwayMapsSceneIDsAndTaskParents(t *testing.T) {
 				}},
 				"page": map[string]any{"hasMore": false, "nextCursor": nil},
 			}}
+		case path == "/external/v1/projects/project-1/entities?limit=100":
+			return map[string]any{"status": 200, "body": map[string]any{
+				"data": []map[string]any{},
+				"page": map[string]any{"hasMore": false, "nextCursor": nil},
+			}}
 		case strings.Contains(path, "/external/v1/tasks?"):
 			return map[string]any{"status": 200, "body": map[string]any{
 				"data": []map[string]any{{
@@ -99,7 +104,7 @@ func TestStairwayMapsSceneIDsAndTaskParents(t *testing.T) {
 	})
 
 	collections := invokeHandler(t, vm, handlers, "getProjectCollections", map[string]any{"projectId": "project-1"})
-	if collections[0]["id"] != "scene-12" || collections[0]["name"] != "Opening" {
+	if collections[0]["id"] != "scene-12" || collections[0]["name"] != "Opening" || collections[0]["entity_type"] != "scene" {
 		t.Fatalf("unexpected scene mapping: %#v", collections[0])
 	}
 	assets := invokeHandler(t, vm, handlers, "getProjectAssets", map[string]any{"projectId": "project-1"})
@@ -109,6 +114,59 @@ func TestStairwayMapsSceneIDsAndTaskParents(t *testing.T) {
 	statuses := invokeHandler(t, vm, handlers, "getTaskStatuses", map[string]any{})
 	if len(statuses) != 0 {
 		t.Fatalf("expected Stairway statuses to remain stubbed: %#v", statuses)
+	}
+}
+
+func TestKitsuSeparatesAssetScopeFromCollectionType(t *testing.T) {
+	vm, handlers := loadHandlersWithHTTP(t, "kitsu", func(call goja.FunctionCall) any {
+		request := call.Argument(0).Export().(map[string]any)
+		path := request["path"].(string)
+		body := []map[string]any{}
+		switch path {
+		case "/api/data/asset-types":
+			body = []map[string]any{{"id": "character-type", "name": "Character"}}
+		case "/api/data/projects/project-1/assets":
+			body = []map[string]any{{"id": "hero", "name": "Hero", "entity_type_id": "character-type"}}
+		case "/api/data/projects/project-1/episodes",
+			"/api/data/projects/project-1/sequences",
+			"/api/data/projects/project-1/shots",
+			"/api/data/projects/project-1/edits":
+		default:
+			t.Fatalf("unexpected Kitsu request: %s", path)
+		}
+		return map[string]any{"status": 200, "body": body}
+	})
+
+	collections := invokeHandler(t, vm, handlers, "getProjectCollections", map[string]any{"projectId": "project-1"})
+	var hero map[string]any
+	for _, collection := range collections {
+		if collection["id"] == "hero" {
+			hero = collection
+			break
+		}
+	}
+	if hero == nil || hero["type"] != "Character" || hero["entity_type"] != "asset" {
+		t.Fatalf("unexpected Kitsu asset mapping: %#v", hero)
+	}
+}
+
+func TestAyonCollectionsDeclareEntityScope(t *testing.T) {
+	vm, handlers := loadHandlersWithHTTP(t, "ayon", func(call goja.FunctionCall) any {
+		request := call.Argument(0).Export().(map[string]any)
+		path := request["path"].(string)
+		if path != "/api/projects/project-1/hierarchy" {
+			t.Fatalf("unexpected AYON request: %s", path)
+		}
+		return map[string]any{"status": 200, "body": map[string]any{
+			"hierarchy": []map[string]any{{
+				"id": "shot-1", "name": "sh010", "label": "SH010", "folderType": "Shot", "children": []map[string]any{},
+			}},
+		}}
+	})
+
+	collections := invokeHandler(t, vm, handlers, "getProjectCollections", map[string]any{"projectId": "project-1"})
+	if len(collections) != 1 || collections[0]["entity_type"] != "shot" {
+		t.Fatalf("unexpected AYON collection mapping: %#v", collections)
 	}
 }
 

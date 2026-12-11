@@ -17,9 +17,9 @@ func TestBuildAllCreatesInstallablePackages(t *testing.T) {
 		t.Fatal(err)
 	}
 	versions := map[string]string{
-		"ayon":     "1.0.0",
-		"kitsu":    "1.0.0",
-		"stairway": "1.4.0",
+		"ayon":     "1.0.1",
+		"kitsu":    "1.0.1",
+		"stairway": "1.5.0",
 	}
 	for id, version := range versions {
 		packagePath := filepath.Join(destination, id+"-"+version+".clx")
@@ -66,8 +66,8 @@ func TestBuildSingleExtensionWithMetadataIsDeterministic(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	metaA := readMetadataFile(t, filepath.Join(outA, "stairway-1.4.0.metadata.json"))
-	metaB := readMetadataFile(t, filepath.Join(outB, "stairway-1.4.0.metadata.json"))
+	metaA := readMetadataFile(t, filepath.Join(outA, "stairway-1.5.0.metadata.json"))
+	metaB := readMetadataFile(t, filepath.Join(outB, "stairway-1.5.0.metadata.json"))
 
 	if metaA.ID != "stairway" || metaA.Publisher.ID != "eaxum" || metaA.Publisher.Name != "Eaxum" {
 		t.Fatalf("unexpected extension metadata: %#v", metaA)
@@ -81,7 +81,7 @@ func TestBuildSingleExtensionWithMetadataIsDeterministic(t *testing.T) {
 	if metaA.Version.ContentSHA256 != metaB.Version.ContentSHA256 {
 		t.Fatalf("contentSha256 is not deterministic: %s vs %s", metaA.Version.ContentSHA256, metaB.Version.ContentSHA256)
 	}
-	wantURL := "https://github.com/eaxum/clustta-community-extensions/releases/download/stairway-1.4.0/stairway-1.4.0.clx"
+	wantURL := "https://github.com/eaxum/clustta-community-extensions/releases/download/stairway-1.5.0/stairway-1.5.0.clx"
 	if metaA.Version.DownloadURL != wantURL {
 		t.Fatalf("unexpected downloadUrl: got %q, want %q", metaA.Version.DownloadURL, wantURL)
 	}

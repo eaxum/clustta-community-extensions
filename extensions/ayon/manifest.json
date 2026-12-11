@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "ayon",
   "name": "AYON",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "minimumClusttaVersion": "0.4.43",
   "entrypoint": "main.js",
   "integrationApiVersion": 1,

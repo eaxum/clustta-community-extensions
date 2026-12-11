@@ -64,6 +64,13 @@ Optional handlers:
 
 - `getExternalEntityURL` (when `entity-url.read` capability is declared)
 
+`getProjectCollections` must keep directory scope separate from provider classification:
+
+- `type`: external collection type used for Clustta type mapping, such as `Character` or `Shot`
+- `entity_type`: provider-neutral directory scope, such as `asset`, `shot`, `edit`, or `scene`
+
+Every task returned by `getProjectAssets` must reference a collection ID returned by `getProjectCollections`.
+
 ### Security Rules
 
 - Never embed API keys, client secrets, passwords, or private tokens in manifests or scripts.
