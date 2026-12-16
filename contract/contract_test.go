@@ -2,6 +2,7 @@ package contract
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -204,6 +205,225 @@ func TestKitsuBuildsExternalEntityURL(t *testing.T) {
 	}
 }
 
+type kitsuPreviewCall struct {
+	path string
+	body any
+}
+
+type kitsuMock struct {
+	previews       any   // body returned by GET /tasks/<id>/previews
+	previewsErr    error // makes the pre-check lookup fail
+	addPreviewErr  error
+	commentPosts   int
+	previewLookups int
+	addPreviews    []kitsuPreviewCall
+}
+
+// kitsuUploadPreview runs the Kitsu uploadPreview handler against a mocked
+// clustta.http and returns the add-preview request body that was sent.
+func kitsuUploadPreview(t *testing.T, input map[string]any, addPreviewErr error) (calls []kitsuPreviewCall, err error) {
+	t.Helper()
+	mock := &kitsuMock{addPreviewErr: addPreviewErr}
+	err = mock.run(t, input)
+	return mock.addPreviews, err
+}
+
+func (m *kitsuMock) run(t *testing.T, input map[string]any) (err error) {
+	t.Helper()
+	vm, handlers := loadHandlersWithHTTP(t, "kitsu", func(call goja.FunctionCall) any {
+		request := call.Argument(0).Export().(map[string]any)
+		path := request["path"].(string)
+		switch {
+		case request["method"] == "GET" && strings.HasSuffix(path, "/previews"):
+			m.previewLookups++
+			if m.previewsErr != nil {
+				return m.previewsErr
+			}
+			body := m.previews
+			if body == nil {
+				body = []any{}
+			}
+			return map[string]any{"status": 200, "body": body}
+		case strings.HasSuffix(path, "/comment"):
+			m.commentPosts++
+			return map[string]any{"status": 201, "body": map[string]any{"id": "comment-1"}}
+		case strings.HasSuffix(path, "/add-preview"):
+			m.addPreviews = append(m.addPreviews, kitsuPreviewCall{path: path, body: request["body"]})
+			if m.addPreviewErr != nil {
+				return m.addPreviewErr
+			}
+			return map[string]any{"status": 201, "body": map[string]any{"id": "preview-1"}}
+		default:
+			t.Fatalf("unexpected Kitsu request: %s", path)
+			return nil
+		}
+	})
+	handler, callable := goja.AssertFunction(handlers.Get("uploadPreview"))
+	if !callable {
+		t.Fatal("kitsu does not register uploadPreview")
+	}
+	_, err = handler(goja.Undefined(), vm.ToValue(input))
+	return err
+}
+
+func kitsuPreviewInput(extra map[string]any) map[string]any {
+	input := map[string]any{"assetId": "task-1", "taskStatusId": "status-1", "filePath": "/tmp/preview.png"}
+	for key, value := range extra {
+		input[key] = value
+	}
+	return input
+}
+
+func TestKitsuUploadPreviewSendsCheckpointVersionAsRevision(t *testing.T) {
+	calls, err := kitsuUploadPreview(t, kitsuPreviewInput(map[string]any{"checkpointVersion": 5}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 1 {
+		t.Fatalf("expected one add-preview call, got %d", len(calls))
+	}
+	body, ok := calls[0].body.(map[string]any)
+	if !ok || len(body) != 1 || body["revision"] != int64(5) {
+		t.Fatalf("expected body {revision: 5}, got %#v", calls[0].body)
+	}
+}
+
+func TestKitsuUploadPreviewOmitsRevisionWithoutValidCheckpointVersion(t *testing.T) {
+	cases := map[string]map[string]any{
+		"absent":   {},
+		"zero":     {"checkpointVersion": 0},
+		"negative": {"checkpointVersion": -3},
+		"float":    {"checkpointVersion": 2.5},
+		"string":   {"checkpointVersion": "5"},
+		"null":     {"checkpointVersion": nil},
+		"bool":     {"checkpointVersion": true},
+	}
+	for name, extra := range cases {
+		t.Run(name, func(t *testing.T) {
+			calls, err := kitsuUploadPreview(t, kitsuPreviewInput(extra), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(calls) != 1 {
+				t.Fatalf("expected one add-preview call, got %d", len(calls))
+			}
+			body, ok := calls[0].body.(map[string]any)
+			if !ok || len(body) != 0 {
+				t.Fatalf("expected empty body, got %#v", calls[0].body)
+			}
+		})
+	}
+}
+
+func TestKitsuUploadPreviewSurfacesDuplicateRevision(t *testing.T) {
+	zouErr := errors.New(`extension HTTP request returned status 400: {"error":true,"message":"Revision 5 already exists for this task. Choose a different revision number, or omit it to let the revision auto-increment."}`)
+	calls, err := kitsuUploadPreview(t, kitsuPreviewInput(map[string]any{"checkpointVersion": 5}), zouErr)
+	if err == nil {
+		t.Fatal("expected duplicate revision error")
+	}
+	if len(calls) != 1 {
+		t.Fatalf("duplicate revision must not be retried, got %d add-preview calls", len(calls))
+	}
+	for _, want := range []string{
+		"Kitsu already has revision 5 for this task",
+		"the comment was posted but the preview for Clustta checkpoint v0005 was not attached",
+		"Revision 5 already exists for this task",
+	} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("error %q does not contain %q", err.Error(), want)
+		}
+	}
+}
+
+func TestKitsuUploadPreviewPreCheckHitSkipsComment(t *testing.T) {
+	mock := &kitsuMock{previews: []any{
+		map[string]any{"revision": 4, "position": 1},
+		map[string]any{"revision": 5, "position": 1},
+	}}
+	err := mock.run(t, kitsuPreviewInput(map[string]any{"checkpointVersion": 5}))
+	if err == nil {
+		t.Fatal("expected duplicate revision error")
+	}
+	want := "Kitsu already has revision 5 for this task \u2014 nothing was uploaded for Clustta checkpoint v0005"
+	if !strings.Contains(err.Error(), want) {
+		t.Fatalf("error %q does not contain %q", err.Error(), want)
+	}
+	if mock.commentPosts != 0 || len(mock.addPreviews) != 0 {
+		t.Fatalf("pre-check hit must not post a comment or add a preview: comments=%d previews=%d", mock.commentPosts, len(mock.addPreviews))
+	}
+}
+
+func TestKitsuUploadPreviewPreCheckMissContinues(t *testing.T) {
+	// Revision 5 exists only as an extra file (position 2); Zou does not count that as occupied.
+	mock := &kitsuMock{previews: []any{
+		map[string]any{"revision": 4, "position": 1},
+		map[string]any{"revision": 5, "position": 2},
+	}}
+	if err := mock.run(t, kitsuPreviewInput(map[string]any{"checkpointVersion": 6})); err != nil {
+		t.Fatal(err)
+	}
+	if mock.commentPosts != 1 || len(mock.addPreviews) != 1 {
+		t.Fatalf("expected one comment and one add-preview, got %d and %d", mock.commentPosts, len(mock.addPreviews))
+	}
+	body, _ := mock.addPreviews[0].body.(map[string]any)
+	if body["revision"] != int64(6) {
+		t.Fatalf("expected revision 6, got %#v", mock.addPreviews[0].body)
+	}
+	mock = &kitsuMock{previews: []any{map[string]any{"revision": 5, "position": 2}}}
+	if err := mock.run(t, kitsuPreviewInput(map[string]any{"checkpointVersion": 5})); err != nil {
+		t.Fatalf("position-2 preview must not count as a duplicate: %v", err)
+	}
+}
+
+func TestKitsuUploadPreviewPreCheckFailureFallsThrough(t *testing.T) {
+	for name, mock := range map[string]*kitsuMock{
+		"lookup error":    {previewsErr: errors.New("extension HTTP request returned status 403")},
+		"unexpected body": {previews: map[string]any{"message": "nope"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := mock.run(t, kitsuPreviewInput(map[string]any{"checkpointVersion": 5})); err != nil {
+				t.Fatal(err)
+			}
+			if mock.commentPosts != 1 || len(mock.addPreviews) != 1 {
+				t.Fatalf("expected normal flow, got %d comments and %d add-previews", mock.commentPosts, len(mock.addPreviews))
+			}
+		})
+	}
+}
+
+func TestKitsuUploadPreviewSkipsPreCheckWithoutRevision(t *testing.T) {
+	mock := &kitsuMock{}
+	if err := mock.run(t, kitsuPreviewInput(nil)); err != nil {
+		t.Fatal(err)
+	}
+	if mock.previewLookups != 0 {
+		t.Fatalf("expected no previews lookup without a checkpoint version, got %d", mock.previewLookups)
+	}
+}
+
+func TestKitsuUploadPreviewPropagatesOtherErrors(t *testing.T) {
+	cases := map[string]error{
+		"server error":      errors.New("extension HTTP request returned status 500"),
+		"other bad request": errors.New(`extension HTTP request returned status 400: {"error":true,"message":"Only one preview file is allowed per revision for this project."}`),
+		"old client 400":    errors.New("extension HTTP request returned status 400"),
+	}
+	for name, zouErr := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := kitsuUploadPreview(t, kitsuPreviewInput(map[string]any{"checkpointVersion": 5}), zouErr)
+			if err == nil || !strings.Contains(err.Error(), zouErr.Error()) || strings.Contains(err.Error(), "Kitsu already has revision") {
+				t.Fatalf("expected original error %q to propagate unchanged, got %v", zouErr, err)
+			}
+		})
+	}
+	t.Run("duplicate message without a sent revision", func(t *testing.T) {
+		zouErr := errors.New("extension HTTP request returned status 400: Revision 1 already exists for this task.")
+		_, err := kitsuUploadPreview(t, kitsuPreviewInput(nil), zouErr)
+		if err == nil || strings.Contains(err.Error(), "Kitsu already has revision") {
+			t.Fatalf("expected unchanged error, got %v", err)
+		}
+	})
+}
+
 func TestExtensionPackageMetadata(t *testing.T) {
 	for _, extensionID := range []string{"ayon", "kitsu", "stairway"} {
 		t.Run(extensionID, func(t *testing.T) {
@@ -258,7 +478,11 @@ func loadHandlersWithHTTP(t *testing.T, extensionID string, httpHandler func(goj
 		t.Fatal(err)
 	}
 	if err := sdk.Set("http", func(call goja.FunctionCall) goja.Value {
-		return vm.ToValue(httpHandler(call))
+		result := httpHandler(call)
+		if err, ok := result.(error); ok {
+			panic(vm.NewGoError(err))
+		}
+		return vm.ToValue(result)
 	}); err != nil {
 		t.Fatal(err)
 	}
