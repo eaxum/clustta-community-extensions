@@ -191,21 +191,84 @@
     return null;
   }
 
+  // Clustta's checkpoint version is optional; only a positive integer is used as the Kitsu revision.
+  function checkpointRevision(value) {
+    return typeof value === "number" && isFinite(value) && Math.floor(value) === value && value > 0 ? value : 0;
+  }
+
+  function padVersion(version) {
+    var text = String(version);
+    while (text.length < 4) {
+      text = "0" + text;
+    }
+    return text;
+  }
+
+  function errorMessage(error) {
+    return String(error && error.message ? error.message : error);
+  }
+
+  // Zou answers an existing revision with HTTP 400 "Revision N already exists for this task. ..."
+  function isDuplicateRevisionError(error) {
+    var message = errorMessage(error);
+    return /status 400\b/.test(message) && /revision \d+ already exists/i.test(message);
+  }
+
+  // Best-effort pre-check so a duplicate revision does not leave a stray comment (and status change) behind.
+  // Zou only treats position-1 previews as occupying a revision. If the lookup fails, fall through to the
+  // normal path; the add-preview error handling remains the backstop.
+  function kitsuHasRevision(taskId, revision) {
+    var previews;
+    try {
+      previews = request("GET", "/api/data/tasks/" + encodeURIComponent(taskId) + "/previews");
+    } catch (error) {
+      return false;
+    }
+    if (!previews || typeof previews.length !== "number") {
+      return false;
+    }
+    for (var i = 0; i < previews.length; i++) {
+      var preview = previews[i];
+      if (preview && Number(preview.revision) === revision && (preview.position === undefined || preview.position === null || Number(preview.position) === 1)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function uploadPreview(input) {
     var taskStatusId = input.taskStatusId;
     if (!taskStatusId) {
       var task = request("GET", "/api/data/tasks/" + encodeURIComponent(input.assetId));
       taskStatusId = task.task_status_id;
     }
+    var revision = checkpointRevision(input.checkpointVersion);
+    if (revision > 0 && kitsuHasRevision(input.assetId, revision)) {
+      throw new Error(
+        "Kitsu already has revision " + revision + " for this task \u2014 nothing was uploaded for Clustta checkpoint v" +
+        padVersion(revision)
+      );
+    }
     var comment = request("POST", "/api/actions/tasks/" + encodeURIComponent(input.assetId) + "/comment", {
       task_status_id: taskStatusId,
       comment: input.comment || ""
     });
-    var preview = request(
-      "POST",
-      "/api/actions/tasks/" + encodeURIComponent(input.assetId) + "/comments/" + encodeURIComponent(comment.id) + "/add-preview",
-      {}
-    );
+    var preview;
+    try {
+      preview = request(
+        "POST",
+        "/api/actions/tasks/" + encodeURIComponent(input.assetId) + "/comments/" + encodeURIComponent(comment.id) + "/add-preview",
+        revision > 0 ? { revision: revision } : {}
+      );
+    } catch (error) {
+      if (revision > 0 && isDuplicateRevisionError(error)) {
+        throw new Error(
+          "Kitsu already has revision " + revision + " for this task \u2014 the comment was posted but the preview for Clustta checkpoint v" +
+          padVersion(revision) + " was not attached (Zou: " + errorMessage(error) + ")"
+        );
+      }
+      throw error;
+    }
     clustta.upload({
       method: "POST",
       path: "/api/pictures/preview-files/" + encodeURIComponent(preview.id),
