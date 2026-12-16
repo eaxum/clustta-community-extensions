@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -16,13 +17,9 @@ func TestBuildAllCreatesInstallablePackages(t *testing.T) {
 	if err := buildAll(filepath.Join("..", "extensions"), destination); err != nil {
 		t.Fatal(err)
 	}
-	versions := map[string]string{
-		"ayon":     "1.0.1",
-		"kitsu":    "1.1.0",
-		"stairway": "1.5.0",
-	}
-	for id, version := range versions {
-		packagePath := filepath.Join(destination, id+"-"+version+".clx")
+	for _, id := range []string{"ayon", "kitsu", "stairway"} {
+		item := readExtensionManifest(t, id)
+		packagePath := filepath.Join(destination, id+"-"+item.Version+packageFileSuffix)
 		archive, err := zip.OpenReader(packagePath)
 		if err != nil {
 			t.Fatal(err)
@@ -66,11 +63,16 @@ func TestBuildSingleExtensionWithMetadataIsDeterministic(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	metaA := readMetadataFile(t, filepath.Join(outA, "stairway-1.5.0.metadata.json"))
-	metaB := readMetadataFile(t, filepath.Join(outB, "stairway-1.5.0.metadata.json"))
+	stairway := readExtensionManifest(t, "stairway")
+	metaFile := "stairway-" + stairway.Version + metadataFileSuffix
+	metaA := readMetadataFile(t, filepath.Join(outA, metaFile))
+	metaB := readMetadataFile(t, filepath.Join(outB, metaFile))
 
 	if metaA.ID != "stairway" || metaA.Publisher.ID != "eaxum" || metaA.Publisher.Name != "Eaxum" {
 		t.Fatalf("unexpected extension metadata: %#v", metaA)
+	}
+	if metaA.Version.Version != stairway.Version {
+		t.Fatalf("unexpected version: got %q, want %q", metaA.Version.Version, stairway.Version)
 	}
 	if metaA.Version.PackageSHA256 == "" || metaA.Version.ContentSHA256 == "" {
 		t.Fatalf("expected non-empty digests: %#v", metaA.Version)
@@ -81,7 +83,7 @@ func TestBuildSingleExtensionWithMetadataIsDeterministic(t *testing.T) {
 	if metaA.Version.ContentSHA256 != metaB.Version.ContentSHA256 {
 		t.Fatalf("contentSha256 is not deterministic: %s vs %s", metaA.Version.ContentSHA256, metaB.Version.ContentSHA256)
 	}
-	wantURL := "https://github.com/eaxum/clustta-community-extensions/releases/download/stairway-1.5.0/stairway-1.5.0.clx"
+	wantURL := fmt.Sprintf("https://github.com/eaxum/clustta-community-extensions/releases/download/stairway-%s/stairway-%s.clx", stairway.Version, stairway.Version)
 	if metaA.Version.DownloadURL != wantURL {
 		t.Fatalf("unexpected downloadUrl: got %q, want %q", metaA.Version.DownloadURL, wantURL)
 	}
@@ -251,6 +253,22 @@ func TestSignRegistryProducesVerifiableSignature(t *testing.T) {
 	if ed25519.Verify(publicKey, tampered, rawSig) {
 		t.Fatal("expected signature verification to fail on modified payload")
 	}
+}
+
+func readExtensionManifest(t *testing.T, extensionID string) manifest {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "extensions", extensionID, manifestFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	item := manifest{}
+	if err := json.Unmarshal(data, &item); err != nil {
+		t.Fatal(err)
+	}
+	if item.ID != extensionID || item.Version == "" {
+		t.Fatalf("unexpected manifest for %s: %#v", extensionID, item)
+	}
+	return item
 }
 
 func readMetadataFile(t *testing.T, path string) extensionMetadata {
