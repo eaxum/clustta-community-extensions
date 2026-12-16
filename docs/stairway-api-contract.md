@@ -2,7 +2,7 @@
 
 ## Status
 
-The Stairway extension targets the supplied external API contract at `/external/v1`. It uses OIDC Authorization Code with PKCE and maps Stairway projects, scenes, entities, task types, and tasks into Clustta's existing integration models.
+The Stairway extension targets the supplied external API contract at `/external/v1`. It uses OIDC Authorization Code with PKCE and maps Stairway projects, entities, task types, and tasks into Clustta's existing integration models. Scenes are used only when a task has no entity parent.
 
 Status mapping is intentionally deferred. Stairway statuses describe a constrained task lifecycle, while Clustta statuses are project-defined workflow labels. The extension does not declare status capabilities, returns no external statuses, and rejects status update requests as unsupported.
 
@@ -24,15 +24,28 @@ Clustta stores the access token in its credential store. Refresh tokens can be e
 | Stairway | Clustta | Notes |
 | --- | --- | --- |
 | Project | External project | Task counts are shown as project statistics. |
-| Scene | Collection | `scene.id` is the stable external ID. `scene.title` is used when present, otherwise `SC###`. |
-| Entity | Collection | Entity hierarchy is preserved with `entity.parentId`. |
+| Scene | Collection | Included only for tasks without `entityId`. `scene.title` is used when present, otherwise `SC###`. |
+| Entity | Collection | Entity hierarchy is preserved with `entity.parentId`. Asset-like entity types share the `asset` directory scope. |
 | Task type | Asset type | Task type IDs remain stable mapping keys. |
 | Task | Asset | `task.entityId` is preferred as the parent, with `task.sceneId` as the fallback. |
 | Assignee | Asset assignees | Stairway's optional single assignee becomes a zero-or-one item list. |
 | Department, difficulty, version, transitions | Asset metadata | Preserved for sync and diagnostics. |
 | Status | Status string only | Read and write mapping UI is disabled by returning no statuses. |
 
-The API declares stable scene and entity IDs. Every task must reference an entity or scene collection; scene display names have a deterministic fallback.
+The API declares stable scene and entity IDs. Entities are the canonical hierarchy. Every task must reference an entity or scene collection; scene display names have a deterministic fallback.
+
+## Default directory mapping
+
+The `3d-production` preset uses kebab-case names and maps production subjects separately from their tasks:
+
+| Scope | Template |
+| --- | --- |
+| Asset | `Assets/<CollectionType>/<Asset>/<OutputName><TemplateExtension>` |
+| Sequence | `Sequences/<Sequence>/<OutputName><TemplateExtension>` |
+| Shot | `Shots/<Sequence>/<Shot>/<OutputName><TemplateExtension>` |
+| Scene fallback | `Scenes/<Scene>/<OutputName><TemplateExtension>` |
+
+Characters, props, environments, and other non-hierarchy entity types use the asset scope while retaining their Stairway type as the Clustta collection type.
 
 ## Endpoints used
 

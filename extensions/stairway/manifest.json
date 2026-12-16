@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "stairway",
   "name": "Stairway",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "minimumClusttaVersion": "0.4.43",
   "entrypoint": "main.js",
   "integrationApiVersion": 1,
@@ -44,16 +44,37 @@
     }
   },
   "mapping": {
-    "defaultPreset": "scenes",
-    "defaultStyle": "lowercase",
+    "defaultPreset": "3d-production",
+    "defaultStyle": "kebab-case",
     "presets": [
       {
-        "id": "scenes",
-        "name": "Scenes",
+        "id": "3d-production",
+        "name": "3D Production",
         "templates": [
           {
+            "id": "asset",
+            "name": "Assets",
+            "icon": "package",
+            "entityType": "asset",
+            "template": "Assets/<CollectionType>/<Asset>/<OutputName><TemplateExtension>"
+          },
+          {
+            "id": "sequence",
+            "name": "Sequences",
+            "icon": "film-strip",
+            "entityType": "sequence",
+            "template": "Sequences/<Sequence>/<OutputName><TemplateExtension>"
+          },
+          {
+            "id": "shot",
+            "name": "Shots",
+            "icon": "clapboard",
+            "entityType": "shot",
+            "template": "Shots/<Sequence>/<Shot>/<OutputName><TemplateExtension>"
+          },
+          {
             "id": "scene",
-            "name": "Scenes",
+            "name": "Scene Tasks",
             "icon": "clapboard",
             "entityType": "scene",
             "template": "Scenes/<Scene>/<OutputName><TemplateExtension>"
@@ -63,6 +84,8 @@
     ],
     "placeholders": [
       { "key": "<Scene>", "label": "Scene", "icon": "clapboard", "entityType": "scene", "sample": "scene01" },
+      { "key": "<Sequence>", "label": "Sequence", "icon": "film-strip", "entityType": "sequence", "sample": "seq001" },
+      { "key": "<Shot>", "label": "Shot", "icon": "clapboard", "entityType": "shot", "sample": "shot010" },
       { "key": "<Asset>", "label": "Asset", "icon": "cube", "entityType": "asset", "sample": "hero" },
       { "key": "<CollectionType>", "label": "CollectionType", "icon": "folder", "sample": "scene" },
       { "key": "<AssetType>", "label": "AssetType", "icon": "file", "sample": "animation" },

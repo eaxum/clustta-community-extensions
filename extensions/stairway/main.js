@@ -99,6 +99,19 @@
     return collect("/projects/" + encodeURIComponent(projectId) + "/entities");
   }
 
+  function getProjectTasks(projectId) {
+    var path = appendQuery("/tasks", "projectId", projectId);
+    return collect(appendQuery(path, "sort", "scene"));
+  }
+
+  function getEntityTypesById() {
+    var entityTypesById = {};
+    request("GET", "/entity-types").forEach(function (entityType) {
+      entityTypesById[entityType.id] = entityType;
+    });
+    return entityTypesById;
+  }
+
   function mapSceneCollection(scene) {
     var name = sceneDisplayName(scene);
     var taskCount = sceneTaskCount(scene);
@@ -119,20 +132,30 @@
     };
   }
 
-  function mapEntityCollection(entity) {
+  function entityDirectoryScope(entityType) {
+    var normalizedType = String(entityType || "").toLowerCase();
+    if (normalizedType === "sequence" || normalizedType === "shot" || normalizedType === "scene") {
+      return normalizedType;
+    }
+    return "asset";
+  }
+
+  function mapEntityCollection(entity, entityTypesById) {
     if (!entity.id) {
       throw new Error("Stairway returned an entity without an id");
     }
+    var entityType = entityTypesById[entity.type] || {};
     return {
       id: entity.id,
       parent_id: entity.parentId || "",
       name: entity.name,
-      type: entity.type,
-      entity_type: entity.type,
+      type: entityType.name || entity.type,
+      entity_type: entityDirectoryScope(entity.type),
       path: entity.name,
       metadata: {
         description: entity.description,
         data: entity.data || {},
+        external_entity_type: entity.type,
         task_counts: entity.taskCounts || {},
         source_version: entity.version,
         updated_at: entity.updatedAt
@@ -142,8 +165,20 @@
   }
 
   function getProjectCollections(input) {
-    var scenes = getProjectScenes(input.projectId).map(mapSceneCollection);
-    var entities = getProjectEntities(input.projectId).map(mapEntityCollection);
+    var tasks = getProjectTasks(input.projectId);
+    var sceneOnlyTaskParents = {};
+    tasks.forEach(function (task) {
+      if (!task.entityId && task.sceneId) {
+        sceneOnlyTaskParents[task.sceneId] = true;
+      }
+    });
+    var scenes = getProjectScenes(input.projectId).filter(function (scene) {
+      return !!sceneOnlyTaskParents[scene.id];
+    }).map(mapSceneCollection);
+    var entityTypesById = getEntityTypesById();
+    var entities = getProjectEntities(input.projectId).map(function (entity) {
+      return mapEntityCollection(entity, entityTypesById);
+    });
     return scenes.concat(entities);
   }
 
@@ -164,9 +199,7 @@
 
   function getProjectAssets(input) {
     var taskTypesById = getTaskTypesById();
-    var path = appendQuery("/tasks", "projectId", input.projectId);
-    path = appendQuery(path, "sort", "scene");
-    return collect(path).map(function (task) {
+    return getProjectTasks(input.projectId).map(function (task) {
       var parentId = task.entityId || task.sceneId;
       if (!parentId) {
         throw new Error("Stairway task does not reference an entity or scene");
@@ -175,7 +208,7 @@
       return {
         id: task.id,
         parent_id: parentId,
-        name: task.key || task.title,
+        name: taskType.name || task.title || task.key,
         type: "asset",
         status: task.status,
         assignees: assigneeIds(task),
@@ -184,6 +217,7 @@
         asset_type_id: task.taskType,
         description: task.description || task.title || "",
         metadata: {
+          key: task.key,
           title: task.title,
           scene_number: task.sceneNumber,
           scene_id: task.sceneId,

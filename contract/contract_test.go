@@ -72,6 +72,10 @@ func TestStairwayMapsSceneIDsAndTaskParents(t *testing.T) {
 			return map[string]any{"status": 200, "body": map[string]any{
 				"data": []map[string]any{{"id": "animation", "name": "Animation"}},
 			}}
+		case path == "/external/v1/entity-types":
+			return map[string]any{"status": 200, "body": map[string]any{
+				"data": []map[string]any{},
+			}}
 		case strings.Contains(path, "/external/v1/scenes?"):
 			if !strings.Contains(path, "projectId=project-1") {
 				t.Fatalf("Stairway scene request is missing projectId: %s", path)
